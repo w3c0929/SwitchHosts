@@ -79,6 +79,7 @@ const lang: LanguageDict = {
   find_all: '查找所有',
   find_and_replace: '查找并替换',
   find_history: '查找历史',
+  find_truncated: '命中过多，结果已截断',
   folder: '文件夹',
   front: '前置',
   general: '通用',

@@ -5,7 +5,7 @@
 
 import { HostsType } from '@common/data'
 import events from '@common/events'
-import { IFindItem, IFindPosition, IFindShowSourceParam } from '@common/types'
+import { IFindItem, IFindPosition, IFindResponse, IFindShowSourceParam } from '@common/types'
 import {
   ActionIcon,
   Box,
@@ -251,6 +251,8 @@ const FindPage = () => {
   const findOptionsHydratedRef = useRef(false)
   const [findPositions, setFindPositions] = useState<IFindPositionShow[]>([])
   const [isSearching, setIsSearching] = useState(false)
+  // 命中达到后端上限：显示「已截断」提示。
+  const [isTruncated, setIsTruncated] = useState(false)
   const [isReplacing, setIsReplacing] = useState(false)
   const [searchError, setSearchError] = useState('')
   const [resultSearchState, setResultSearchState] = useState<SearchState>(() => ({
@@ -447,6 +449,7 @@ const FindPage = () => {
     if (!v) {
       setIsSearching(false)
       setSearchError('')
+      setIsTruncated(false)
       setFindPositions([])
       setResultSearchState(searchStateFromOptions(v, searchOptions))
       setCurrentResultIdx(0)
@@ -458,16 +461,19 @@ const FindPage = () => {
     setSearchError('')
 
     try {
-      const result: IFindItem[] = await actions.findBy(v, searchOptions)
+      const response: IFindResponse = await actions.findBy(v, searchOptions)
       // A newer keyword/options change can happen while the backend is still
       // searching. Ignore that old response instead of briefly flashing it.
       if (searchSeqRef.current !== seq || !isCurrentSearchState(v, searchOptions)) {
         return
       }
+      // 后端发现已有更新的查询，提前返回空结果：直接丢弃。
+      if (response?.cancelled) return
 
       setCurrentResultIdx(0)
       lastAutoScrollResultIdxRef.current = -1
-      setFindPositions(flattenFindItems(result))
+      setIsTruncated(!!response?.truncated)
+      setFindPositions(flattenFindItems(response?.items ?? []))
       setResultSearchState(searchStateFromOptions(v, searchOptions))
 
       actions
@@ -482,6 +488,7 @@ const FindPage = () => {
       const message = getErrorMessage(e, 'Search failed')
       console.error('findBy failed', e)
       setSearchError(message)
+      setIsTruncated(false)
       setFindPositions([])
       setResultSearchState(searchStateFromOptions(v, searchOptions))
       showErrorNotification({
@@ -1112,11 +1119,16 @@ const FindPage = () => {
           ) : searchError ? (
             <span className={styles.error_text}>{searchError}</span>
           ) : (
-            <span>
-              {i18n.trans(findPositions.length > 1 ? 'items_found' : 'item_found', [
-                findPositions.length.toLocaleString(),
-              ])}
-            </span>
+            <Group gap="12px" wrap="nowrap">
+              <span>
+                {i18n.trans(findPositions.length > 1 ? 'items_found' : 'item_found', [
+                  findPositions.length.toLocaleString(),
+                ])}
+              </span>
+              {isTruncated ? (
+                <span className={styles.error_text}>{lang.find_truncated}</span>
+              ) : null}
+            </Group>
           )}
           <Box style={{ flex: 1 }} />
           <Button

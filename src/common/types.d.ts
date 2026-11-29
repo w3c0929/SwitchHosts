@@ -45,6 +45,13 @@ export interface IFindItem {
   positions: IFindPosition[]
 }
 
+/** 搜索结果：`truncated` = 命中达到上限；`cancelled` = 已被更新的查询取代。 */
+export interface IFindResponse {
+  items: IFindItem[]
+  truncated: boolean
+  cancelled: boolean
+}
+
 export type IFindShowSourceParam = IFindPosition & {
   item_id: string
   [key: string]: any

@@ -86,6 +86,7 @@ const lang: LanguageDict = {
   find_all: 'Alles suchen',
   find_and_replace: 'Suchen und ersetzen',
   find_history: 'Verlauf suchen',
+  find_truncated: 'Zu viele Treffer – Ergebnisse gekürzt',
   folder: 'Ordner',
   front: 'Vorderseite',
   general: 'Allgemein',

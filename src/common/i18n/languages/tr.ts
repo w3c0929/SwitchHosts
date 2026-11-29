@@ -83,6 +83,7 @@ export default {
   find_all: 'Hepsini bul',
   find_and_replace: 'Bul ve değiştir',
   find_history: 'Arama geçmişi',
+  find_truncated: 'Çok fazla eşleşme — sonuçlar kısaltıldı',
   folder: 'Klasör',
   front: 'Ön',
   general: 'Genel',

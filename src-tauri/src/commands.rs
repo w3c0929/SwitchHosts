@@ -1122,7 +1122,11 @@ pub async fn find_set_window_title<R: Runtime + 'static>(
 }
 
 #[tauri::command]
-pub async fn find_by(state: State<'_, AppState>, args: Args) -> Result<Value, String> {
+pub async fn find_by(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    args: Args,
+) -> Result<Value, String> {
     let keyword = args
         .first()
         .and_then(Value::as_str)
@@ -1133,8 +1137,23 @@ pub async fn find_by(state: State<'_, AppState>, args: Args) -> Result<Value, St
             .map_err(|e| format!("find_by: invalid options: {e}"))?,
         _ => FindOptions::default(),
     };
-    let items = find::find_in_manifest(state.inner(), &keyword, &options)?;
-    serde_json::to_value(items).map_err(|e| e.to_string())
+
+    // 本次查询的代号。更新的查询会让它失效，旧查询在循环里发现后
+    // 立即返回——连续输入不再叠加多个全量扫描。
+    let generation = state.find_generation.fetch_add(1, Ordering::SeqCst) + 1;
+
+    // 搜索是 CPU + 磁盘密集的同步工作：放到阻塞线程池，避免占住
+    // 异步运行时让其它 IPC（切换、刷新、窗口）被饿死。
+    let app_for_task = app.clone();
+    let response = tauri::async_runtime::spawn_blocking(move || {
+        let state = app_for_task.state::<AppState>();
+        let is_cancelled = || state.find_generation.load(Ordering::Relaxed) != generation;
+        find::find_in_manifest(state.inner(), &keyword, &options, &is_cancelled)
+    })
+    .await
+    .map_err(|e| format!("find_by: search task failed: {e}"))??;
+
+    serde_json::to_value(response).map_err(|e| e.to_string())
 }
 
 #[tauri::command]

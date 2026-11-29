@@ -82,6 +82,7 @@ export default {
   find_all: 'Find All',
   find_and_replace: 'Find and Replace',
   find_history: 'Find History',
+  find_truncated: 'Too many matches — results truncated',
   folder: 'Folder',
   front: 'Front',
   general: 'General',

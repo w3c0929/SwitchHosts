@@ -138,21 +138,75 @@ pub struct FindReplaceAllOutcome {
 
 // ---- search engine --------------------------------------------------------
 
-/// Run a find pass against every local/remote node in the manifest
-/// and return one `FindItem` per node that matched.
+/// 单条目最多返回的命中数。
+const MAX_POSITIONS_PER_ITEM: usize = 200;
+/// 一次搜索最多返回的总命中数。
+const MAX_TOTAL_POSITIONS: usize = 5000;
+/// 超过该大小的条目跳过搜索（下载型条目可能是几十 MB 的二进制/JSON）。
+const MAX_ENTRY_BYTES: u64 = 8 * 1024 * 1024;
+/// 结果行里匹配点前后各保留的字符数。
+const CONTEXT_CHARS: usize = 120;
+/// 每处理多少个匹配检查一次取消标记。
+const CANCEL_CHECK_EVERY: usize = 128;
+
+/// 搜索结果。带上限标记：命中被截断时前端提示用户。
+#[derive(Debug, Clone, Serialize)]
+pub struct FindResponse {
+    pub items: Vec<FindItem>,
+    /// 命中数达到上限，结果不完整。
+    pub truncated: bool,
+    /// 该查询已被更新的查询取代，提前返回。
+    pub cancelled: bool,
+}
+
+/// Run a find pass against every local/remote node in the manifest.
+///
+/// `is_cancelled` is polled between entries and periodically inside each
+/// entry so a superseded query stops early instead of competing with the
+/// newest one (continuous typing used to stack full scans).
 pub fn find_in_manifest(
     state: &AppState,
     keyword: &str,
     options: &FindOptions,
-) -> Result<Vec<FindItem>, String> {
+    is_cancelled: &dyn Fn() -> bool,
+) -> Result<FindResponse, String> {
     if keyword.is_empty() {
-        return Ok(Vec::new());
+        return Ok(FindResponse {
+            items: Vec::new(),
+            truncated: false,
+            cancelled: false,
+        });
     }
     let regex = build_regex(keyword, options)?;
 
     let manifest = Manifest::load(&state.paths).map_err(|e| e.to_string())?;
-    let mut out = Vec::new();
+    let mut items = Vec::new();
+    let mut total = 0usize;
+    let mut truncated = false;
+    let mut cancelled = false;
+
     walk_searchable(&manifest.root, &mut |id, title, kind| {
+        if truncated || cancelled {
+            return;
+        }
+        if is_cancelled() {
+            cancelled = true;
+            return;
+        }
+
+        // 大文件（下载型条目的二进制/JSON）跳过：搜索它们既慢又没意义。
+        if let Ok(path) = entries::entry_path(&state.paths.entries_dir, id) {
+            match std::fs::metadata(&path) {
+                Ok(meta) if meta.len() > MAX_ENTRY_BYTES => {
+                    log::info!("find: skip {id} ({} bytes, over limit)", meta.len());
+                    return;
+                }
+                Ok(_) => {}
+                // 文件不存在：read_entry 会返回空内容，跳过即可。
+                Err(_) => return,
+            }
+        }
+
         let content = match entries::read_entry(&state.paths.entries_dir, id) {
             Ok(c) => c,
             Err(e) => {
@@ -160,18 +214,40 @@ pub fn find_in_manifest(
                 return;
             }
         };
-        let positions = find_positions_in_content(&content, &regex);
+
+        let budget = MAX_TOTAL_POSITIONS
+            .saturating_sub(total)
+            .min(MAX_POSITIONS_PER_ITEM);
+        if budget == 0 {
+            truncated = true;
+            return;
+        }
+
+        let (positions, hit_cap) = find_positions_capped(&content, &regex, budget, is_cancelled);
+        if is_cancelled() {
+            cancelled = true;
+            return;
+        }
+        if hit_cap {
+            truncated = true;
+        }
+        total += positions.len();
         if positions.is_empty() {
             return;
         }
-        out.push(FindItem {
+        items.push(FindItem {
             item_id: id.to_string(),
             item_title: title.to_string(),
             item_type: kind.to_string(),
             positions,
         });
     });
-    Ok(out)
+
+    Ok(FindResponse {
+        items,
+        truncated,
+        cancelled,
+    })
 }
 
 fn build_regex(keyword: &str, options: &FindOptions) -> Result<Regex, String> {
@@ -198,15 +274,37 @@ fn build_regex(keyword: &str, options: &FindOptions) -> Result<Regex, String> {
 /// surrounding line slices the renderer needs to render the result
 /// list and jump back to the source view.
 ///
-fn find_positions_in_content(content: &str, regex: &Regex) -> Vec<FindPosition> {
+/// Returns `(positions, hit_cap)`. The result list only needs a short
+/// preview around the match, so `before` / `after` keep at most
+/// [`CONTEXT_CHARS`] characters each — previously they copied the whole
+/// line twice per hit, which dominated memory on match-heavy searches.
+/// Zero-width matches (`a*`, `.*`) are skipped: they would otherwise
+/// produce one hit per character.
+fn find_positions_capped(
+    content: &str,
+    regex: &Regex,
+    max_positions: usize,
+    is_cancelled: &dyn Fn() -> bool,
+) -> (Vec<FindPosition>, bool) {
     let line_index = LineIndex::new(content);
     let mut positions = Vec::new();
     let mut line_idx = 0;
     let mut utf16_cursor = Utf16Cursor::default();
+    let mut hit_cap = false;
 
-    for mat in regex.find_iter(content) {
+    for (seen, mat) in regex.find_iter(content).enumerate() {
+        if seen % CANCEL_CHECK_EVERY == 0 && is_cancelled() {
+            return (positions, hit_cap);
+        }
         let start = mat.start();
         let end = mat.end();
+        if start == end {
+            continue;
+        }
+        if positions.len() >= max_positions {
+            hit_cap = true;
+            break;
+        }
 
         // CodeMirror counts offsets in UTF-16 code units (== JS string
         // length); the regex crate returns UTF-8 byte offsets. Convert
@@ -238,6 +336,10 @@ fn find_positions_in_content(content: &str, regex: &Regex) -> Vec<FindPosition> 
 
         utf16_cursor.set(end, end_u16);
 
+        let (before, before_cut) =
+            tail_chars(&content[line_info.start_byte..start], CONTEXT_CHARS);
+        let (after, after_cut) = head_chars(&content[end..end_line_end_byte], CONTEXT_CHARS);
+
         positions.push(FindPosition {
             start: start_u16,
             end: end_u16,
@@ -245,12 +347,49 @@ fn find_positions_in_content(content: &str, regex: &Regex) -> Vec<FindPosition> 
             line_pos,
             end_line,
             end_line_pos,
-            before: content[line_info.start_byte..start].to_string(),
+            before: if before_cut {
+                format!("…{before}")
+            } else {
+                before
+            },
             match_text: match_text.to_string(),
-            after: content[end..end_line_end_byte].to_string(),
+            after: if after_cut {
+                format!("{after}…")
+            } else {
+                after
+            },
         });
     }
-    positions
+    (positions, hit_cap)
+}
+
+/// 末尾最多 `n` 个字符（不按字节截断，避免 UTF-8 边界 panic）。
+fn tail_chars(s: &str, n: usize) -> (String, bool) {
+    let mut cut = None;
+    for (count, (i, _)) in s.char_indices().rev().enumerate() {
+        if count + 1 == n {
+            cut = Some(i);
+            break;
+        }
+    }
+    match cut {
+        Some(i) => (s[i..].to_string(), true),
+        None => (s.to_string(), false),
+    }
+}
+
+/// 开头最多 `n` 个字符。
+fn head_chars(s: &str, n: usize) -> (String, bool) {
+    match s.char_indices().nth(n) {
+        Some((i, _)) => (s[..i].to_string(), true),
+        None => (s.to_string(), false),
+    }
+}
+
+/// 单元测试用：不设上限。
+#[cfg(test)]
+fn find_positions_in_content(content: &str, regex: &Regex) -> Vec<FindPosition> {
+    find_positions_capped(content, regex, usize::MAX, &|| false).0
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -822,6 +961,7 @@ mod tests {
             refresh_wake: tokio::sync::Notify::new(),
             inflight_refreshes: Mutex::new(std::collections::HashSet::new()),
             refresh_failures: Mutex::new(std::collections::HashMap::new()),
+            find_generation: AtomicU64::new(0),
             data_dir_recovery: None,
         }
     }
@@ -1124,16 +1264,91 @@ mod tests {
         let path = entries::entry_path(&state.paths.entries_dir, "local-one").unwrap();
         std::fs::write(&path, b"foo\r\nbar\r\nbaz").unwrap();
 
-        let result = find_in_manifest(&state, "bar", &FindOptions::default()).unwrap();
+        let result = find_in_manifest(&state, "bar", &FindOptions::default(), &|| false).unwrap();
 
-        assert_eq!(result.len(), 1);
-        assert_eq!(result[0].positions.len(), 1);
-        let p = &result[0].positions[0];
+        assert!(!result.truncated);
+        assert!(!result.cancelled);
+        assert_eq!(result.items.len(), 1);
+        assert_eq!(result.items[0].positions.len(), 1);
+        let p = &result.items[0].positions[0];
         // LF view: "foo\n" is 4 UTF-16 units. With raw CRLF the offset
         // would be 5 and the renderer's selection would be off by one.
         assert_eq!(p.start, 4);
         assert_eq!(p.end, 7);
         assert_eq!(p.line, 2);
         assert_eq!(p.line_pos, 0);
+    }
+
+    #[test]
+    fn capped_positions_stop_at_the_limit_and_flag_truncation() {
+        let content = "a".repeat(500);
+        let regex = Regex::new("a").unwrap();
+        let (positions, hit_cap) = find_positions_capped(&content, &regex, 200, &|| false);
+        assert_eq!(positions.len(), 200);
+        assert!(hit_cap);
+
+        // 未达到上限时不标记截断。
+        let (positions, hit_cap) = find_positions_capped(&content, &regex, 1000, &|| false);
+        assert_eq!(positions.len(), 500);
+        assert!(!hit_cap);
+    }
+
+    #[test]
+    fn zero_width_matches_are_skipped() {
+        // `a*` 在每个字符边界都能匹配空串：必须全部跳过。
+        let content = "bbb";
+        let regex = Regex::new("a*").unwrap();
+        let (positions, hit_cap) = find_positions_capped(content, &regex, 100, &|| false);
+        assert!(positions.is_empty());
+        assert!(!hit_cap);
+
+        // `.*` 会先匹配整行，再在行尾产生一个空匹配。
+        let regex = Regex::new(".*").unwrap();
+        let (positions, _) = find_positions_capped("hello", &regex, 100, &|| false);
+        assert_eq!(positions.len(), 1);
+        assert_eq!(positions[0].match_text, "hello");
+    }
+
+    #[test]
+    fn context_is_clipped_around_the_match() {
+        let long_before = "b".repeat(500);
+        let long_after = "c".repeat(500);
+        let content = format!("{long_before}MATCH{long_after}");
+        let regex = Regex::new("MATCH").unwrap();
+        let (positions, _) = find_positions_capped(&content, &regex, 10, &|| false);
+        let p = &positions[0];
+
+        assert!(p.before.starts_with('…'));
+        assert_eq!(p.before.chars().count(), CONTEXT_CHARS + 1);
+        assert!(p.before.ends_with(&"b".repeat(10)));
+
+        assert!(p.after.ends_with('…'));
+        assert_eq!(p.after.chars().count(), CONTEXT_CHARS + 1);
+        assert!(p.after.starts_with(&"c".repeat(10)));
+    }
+
+    #[test]
+    fn short_lines_keep_full_context_without_ellipsis() {
+        let regex = Regex::new("bar").unwrap();
+        let (positions, _) =
+            find_positions_capped("foo bar baz\n", &regex, 10, &|| false);
+        assert_eq!(positions[0].before, "foo ");
+        assert_eq!(positions[0].after, " baz");
+    }
+
+    #[test]
+    fn cancellation_stops_the_search_immediately() {
+        let state = temp_state("cancel");
+        let manifest = Manifest {
+            root: vec![json!({ "id": "local-one", "title": "One", "type": "local" })],
+            ..Manifest::default()
+        };
+        manifest.save(&state.paths).unwrap();
+        entries::write_entry(&state.paths.entries_dir, "local-one", "needle\n").unwrap();
+
+        let result =
+            find_in_manifest(&state, "needle", &FindOptions::default(), &|| true).unwrap();
+        assert!(result.cancelled);
+        assert!(result.items.is_empty());
     }
 }

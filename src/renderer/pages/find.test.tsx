@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import type { IFindItem } from '@common/types'
+import type { IFindItem, IFindResponse } from '@common/types'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -210,8 +210,17 @@ function deferred<T>() {
   return { promise, reject, resolve }
 }
 
-function result(title: string, match: string, itemType: IFindItem['item_type'] = 'local'): IFindItem[] {
-  return [
+function emptyResult(): IFindResponse {
+  return { items: [], truncated: false, cancelled: false }
+}
+
+function result(
+  title: string,
+  match: string,
+  itemType: IFindItem['item_type'] = 'local',
+): IFindResponse {
+  return {
+    items: [
     {
       item_id: title,
       item_title: title,
@@ -229,12 +238,16 @@ function result(title: string, match: string, itemType: IFindItem['item_type'] =
           start: 0,
         },
       ],
-    },
-  ]
+      },
+    ],
+    truncated: false,
+    cancelled: false,
+  }
 }
 
-function resultWithMatches(title: string, matches: string[]): IFindItem[] {
-  return [
+function resultWithMatches(title: string, matches: string[]): IFindResponse {
+  return {
+    items: [
     {
       item_id: title,
       item_title: title,
@@ -251,7 +264,10 @@ function resultWithMatches(title: string, matches: string[]): IFindItem[] {
         start: index * 10,
       })),
     },
-  ]
+    ],
+    truncated: false,
+    cancelled: false,
+  }
 }
 
 let expectedConsoleError: ReturnType<typeof vi.spyOn> | undefined
@@ -318,7 +334,7 @@ describe('FindPage search state', () => {
   })
 
   it('does not show the loader while a new search is only waiting for debounce', async () => {
-    const search = deferred<IFindItem[]>()
+    const search = deferred<IFindResponse>()
     mocks.actions.findBy.mockReturnValueOnce(search.promise)
     render(<FindPage />)
 
@@ -338,8 +354,8 @@ describe('FindPage search state', () => {
   })
 
   it('does not let an older search overwrite a newer result', async () => {
-    const first = deferred<IFindItem[]>()
-    const second = deferred<IFindItem[]>()
+    const first = deferred<IFindResponse>()
+    const second = deferred<IFindResponse>()
     mocks.actions.findBy.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
     render(<FindPage />)
 
@@ -375,8 +391,8 @@ describe('FindPage search state', () => {
   })
 
   it('does not show an old result while the latest keyword is still debouncing', async () => {
-    const first = deferred<IFindItem[]>()
-    const second = deferred<IFindItem[]>()
+    const first = deferred<IFindResponse>()
+    const second = deferred<IFindResponse>()
     mocks.actions.findBy.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
     render(<FindPage />)
 
@@ -413,8 +429,8 @@ describe('FindPage search state', () => {
   })
 
   it('disables replacement actions when options no longer match the displayed results', async () => {
-    const first = deferred<IFindItem[]>()
-    const second = deferred<IFindItem[]>()
+    const first = deferred<IFindResponse>()
+    const second = deferred<IFindResponse>()
     mocks.actions.findBy.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
     render(<FindPage />)
 
@@ -547,7 +563,7 @@ describe('FindPage search state', () => {
   })
 
   it('refreshes displayed results when replace one reports an outdated match', async () => {
-    mocks.actions.findBy.mockResolvedValueOnce(result('first-title', 'abc')).mockResolvedValueOnce([])
+    mocks.actions.findBy.mockResolvedValueOnce(result('first-title', 'abc')).mockResolvedValueOnce(emptyResult())
     mocks.actions.findReplaceOne.mockResolvedValueOnce(false)
     render(<FindPage />)
 
@@ -614,7 +630,7 @@ describe('FindPage search state', () => {
 
   it('refreshes displayed results when replace all fails', async () => {
     const consoleError = muteExpectedConsoleError()
-    mocks.actions.findBy.mockResolvedValueOnce(result('first-title', 'abc')).mockResolvedValueOnce([])
+    mocks.actions.findBy.mockResolvedValueOnce(result('first-title', 'abc')).mockResolvedValueOnce(emptyResult())
     mocks.actions.findReplaceAll.mockRejectedValueOnce(new Error('write failed'))
     render(<FindPage />)
 
@@ -641,7 +657,7 @@ describe('FindPage search state', () => {
   })
 
   it('refreshes displayed results when replace all finds nothing in current content', async () => {
-    mocks.actions.findBy.mockResolvedValueOnce(result('first-title', 'abc')).mockResolvedValueOnce([])
+    mocks.actions.findBy.mockResolvedValueOnce(result('first-title', 'abc')).mockResolvedValueOnce(emptyResult())
     mocks.actions.findReplaceAll.mockResolvedValueOnce({
       item_ids: [],
       replaced_count: 0,

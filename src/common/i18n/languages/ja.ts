@@ -83,6 +83,7 @@ const lang: LanguageDict = {
   find_all: 'すべて検索',
   find_and_replace: '検索と置換',
   find_history: '検索履歴',
+  find_truncated: '一致件が多すぎるため、結果を省略しています',
   folder: 'フォルダー',
   front: '前面',
   general: '一般',

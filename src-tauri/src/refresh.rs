@@ -1386,6 +1386,7 @@ mod tests {
             refresh_wake: tokio::sync::Notify::new(),
             inflight_refreshes: Mutex::new(HashSet::new()),
             refresh_failures: Mutex::new(HashMap::new()),
+            find_generation: AtomicU64::new(0),
             data_dir_recovery: None,
         }
     }

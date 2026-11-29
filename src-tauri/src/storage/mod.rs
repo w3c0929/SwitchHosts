@@ -75,6 +75,9 @@ pub struct AppState {
     /// 重试刷屏。只被后台扫描器（collect_due / next_due_wait / 刷新
     /// 结果落账）读写；用户手动刷新不受影响。
     pub refresh_failures: Mutex<HashMap<String, RefreshFailureRecord>>,
+    /// 搜索代号：每次 `find_by` 自增。后台搜索线程在循环里比对它，
+    /// 发现已过期就立刻返回，避免连续输入时多个全量扫描叠加。
+    pub find_generation: AtomicU64,
     /// Set at startup when a recorded custom data directory could not be
     /// used — it has gone missing (moved/deleted, or can't host the layout),
     /// or its pointer file is unreadable/corrupt. The renderer reads this via
@@ -179,6 +182,7 @@ impl AppState {
             refresh_wake: tokio::sync::Notify::new(),
             inflight_refreshes: Mutex::new(HashSet::new()),
             refresh_failures: Mutex::new(HashMap::new()),
+            find_generation: AtomicU64::new(0),
             data_dir_recovery,
         })
     }
@@ -234,6 +238,7 @@ mod tests {
             refresh_wake: tokio::sync::Notify::new(),
             inflight_refreshes: Mutex::new(HashSet::new()),
             refresh_failures: Mutex::new(HashMap::new()),
+            find_generation: AtomicU64::new(0),
             data_dir_recovery: recovery,
         }
     }

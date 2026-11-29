@@ -84,6 +84,7 @@ export default {
   find_all: 'Znajdź wszystkie',
   find_and_replace: 'Znajdź i zamień',
   find_history: 'Historia wyszukiwania',
+  find_truncated: 'Zbyt wiele trafień — wyniki skrócone',
   folder: 'Folder',
   front: 'Przód',
   general: 'Ogólne',

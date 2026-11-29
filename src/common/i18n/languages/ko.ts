@@ -79,6 +79,7 @@ export default {
   find_all: '전체 찾기',
   find_and_replace: '찾기 및 바꾸기',
   find_history: '이력 찾기',
+  find_truncated: '일치 항목이 너무 많아 결과가 잘렸습니다',
   folder: '폴더',
   front: '앞쪽',
   general: '일반',
