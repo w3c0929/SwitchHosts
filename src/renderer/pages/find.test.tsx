@@ -195,6 +195,7 @@ vi.mock('../models/useI18n', () => ({
 
 import FindPage, {
   getAdjustedReplaceRange,
+  getDefaultFindResultFixedColumnWidths,
   getFindResultColumnWidths,
   resizeFindResultFixedColumnWidths,
   type IFindPositionShow,
@@ -796,7 +797,7 @@ describe('FindPage search state', () => {
     })
 
     expect(mocks.updateConfigs).toHaveBeenCalledWith({
-      find_result_column_widths: [60, 360, 60],
+      find_result_column_widths: [60, 430, 90],
     })
   })
 })
@@ -841,28 +842,30 @@ describe('find replace helpers', () => {
     expect(getAdjustedReplaceRange(positions, 1)).toEqual({ start: 3, end: 8 })
   })
 
-  it('keeps resized result columns above the minimum width', () => {
-    expect(resizeFindResultFixedColumnWidths([240, 180], 0, 300)).toEqual([360, 60])
-    expect(resizeFindResultFixedColumnWidths([240, 180], 0, -300)).toEqual([60, 360])
-    expect(resizeFindResultFixedColumnWidths([240, 180], 1, -300)).toEqual([240, 60])
+  it('defaults the title and line columns to sensible widths', () => {
+    expect(getDefaultFindResultFixedColumnWidths(0)).toEqual([180, 72])
+    expect(getDefaultFindResultFixedColumnWidths(900)).toEqual([180, 72])
+    expect(getDefaultFindResultFixedColumnWidths(1350)).toEqual([270, 72])
+    expect(getDefaultFindResultFixedColumnWidths(4000)).toEqual([320, 72])
   })
 
-  it('keeps resized result columns below the drag-start maximum width', () => {
-    expect(resizeFindResultFixedColumnWidths([240, 180], 0, 900, 300)).toEqual([300, 120])
-    expect(resizeFindResultFixedColumnWidths([240, 180], 0, -900, 300)).toEqual([120, 300])
-    expect(resizeFindResultFixedColumnWidths([240, 180], 1, 900, 300)).toEqual([240, 300])
+  it('gives the match column the remaining width', () => {
+    expect(getFindResultColumnWidths([180, 72], 900)).toEqual([648, 180, 72])
+    expect(getFindResultColumnWidths([180, 72], 300)).toEqual([60, 180, 72])
   })
 
-  it('does not shrink columns that already exceed the drag-start maximum until dragged smaller', () => {
-    expect(resizeFindResultFixedColumnWidths([500, 100], 0, 0, 300)).toEqual([500, 100])
-    expect(resizeFindResultFixedColumnWidths([500, 100], 0, 100, 300)).toEqual([500, 100])
-    expect(resizeFindResultFixedColumnWidths([500, 100], 0, -100, 300)).toEqual([400, 200])
-    expect(resizeFindResultFixedColumnWidths([100, 500], 1, 100, 300)).toEqual([100, 500])
-    expect(resizeFindResultFixedColumnWidths([100, 500], 1, -100, 300)).toEqual([100, 400])
+  it('resizes the fixed title and line columns', () => {
+    expect(resizeFindResultFixedColumnWidths([180, 72], 0, 30)).toEqual([150, 72])
+    expect(resizeFindResultFixedColumnWidths([180, 72], 0, -30)).toEqual([210, 72])
+    expect(resizeFindResultFixedColumnWidths([180, 72], 0, 999)).toEqual([60, 72])
+    expect(resizeFindResultFixedColumnWidths([180, 72], 1, 30)).toEqual([180, 60])
+    expect(resizeFindResultFixedColumnWidths([180, 72], 1, -30)).toEqual([180, 102])
   })
 
-  it('lets the line column absorb available result width down to its minimum', () => {
-    expect(getFindResultColumnWidths([240, 180], 800)).toEqual([240, 180, 380])
-    expect(getFindResultColumnWidths([240, 180], 450)).toEqual([240, 180, 60])
+  it('keeps the match column above its minimum while dragging', () => {
+    expect(resizeFindResultFixedColumnWidths([180, 72], 0, -900, undefined, 900)).toEqual([768, 72])
+    expect(resizeFindResultFixedColumnWidths([180, 72], 1, -900, undefined, 900)).toEqual([180, 660])
+    expect(resizeFindResultFixedColumnWidths([180, 72], 0, 999, 300)).toEqual([60, 72])
+    expect(resizeFindResultFixedColumnWidths([180, 72], 1, -999, 300)).toEqual([180, 300])
   })
 })

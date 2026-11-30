@@ -21,12 +21,24 @@ test.describe('system hosts', () => {
   test('deletes a system hosts history entry', async ({ page }) => {
     await showRightPanel(page)
     await page.locator('button').filter({ hasText: 'Show History' }).click()
-    await expect(page.getByText('System Hosts Version History')).toBeVisible()
+    const historyDrawer = page
+      .getByRole('dialog')
+      .filter({ hasText: 'System Hosts Version History' })
+    await expect(historyDrawer).toBeVisible()
     await expect(page.locator('.cm-content').last()).toContainText('api.local')
 
-    await page.getByRole('button', { name: 'Delete' }).click()
-    await expect(page.getByText('Are you sure you want to delete this item?')).toBeVisible()
-    await page.getByRole('button', { name: 'Delete' }).last().click()
+    // 实际行为：必须先选中一条历史记录，删除按钮才可用。
+    // 用行内日期定位（预览区状态栏也有 "N lines"，不能拿它当行选择器）。
+    await historyDrawer.getByText(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/).first().click()
+    const deleteButton = historyDrawer.getByRole('button', { name: 'Delete', exact: true })
+    await expect(deleteButton).toBeEnabled()
+    await deleteButton.click()
+
+    const confirm = page
+      .getByRole('dialog')
+      .filter({ hasText: 'Are you sure you want to delete this item?' })
+    await expect(confirm).toBeVisible()
+    await confirm.getByRole('button', { name: 'Delete', exact: true }).click()
     await expect(page.getByText('Success!')).toBeVisible()
 
     await expect

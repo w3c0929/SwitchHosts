@@ -262,3 +262,9 @@
   color: var(--swh-danger-color, #fa5252);
   @include common.ell;
 }
+
+// 底部状态栏左侧文本：可省略号截断，避免把右侧按钮挤出换行。
+.status_text {
+  min-width: 0;
+  @include common.ell;
+}

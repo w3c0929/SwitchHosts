@@ -50,8 +50,12 @@ const RESULT_HEADER_LEFT_PADDING = 8
 const RESULT_HEADER_RIGHT_PADDING = 20
 const RESULT_ROW_PADDING_LEFT = 8
 const RESULT_ROW_HORIZONTAL_INSET = 8
-const DEFAULT_RESULT_LINE_COLUMN_WIDTH = 60
+const DEFAULT_RESULT_LINE_COLUMN_WIDTH = 72
 const DEFAULT_RESULT_TITLE_COLUMN_RATIO = 0.2
+/// 标题列默认宽度（窗口未测量前的兜底值），以及固定列的上下限。
+const DEFAULT_RESULT_TITLE_WIDTH = 180
+const DEFAULT_RESULT_TITLE_MAX_WIDTH = 320
+const DEFAULT_RESULT_LINE_MAX_WIDTH = 160
 const RESULT_COLUMN_MAX_WINDOW_RATIO = 0.8
 
 type ResultFixedColumnWidths = [number, number]
@@ -129,31 +133,35 @@ export function sanitizeFindResultColumnWidths(widths?: number[] | null): Result
   return [match, title, line]
 }
 
+/// 固定列 = [标题, 行号]；匹配列吃掉剩余宽度。
 export function getDefaultFindResultFixedColumnWidths(
   availableTrackWidth: number,
 ): ResultFixedColumnWidths {
-  const trackWidth = Math.max(RESULT_COLUMN_MIN_WIDTH * 3, Math.round(availableTrackWidth))
-  const titleWidth = Math.max(
-    RESULT_COLUMN_MIN_WIDTH,
-    Math.round(trackWidth * DEFAULT_RESULT_TITLE_COLUMN_RATIO),
-  )
-  const matchWidth = Math.max(
-    RESULT_COLUMN_MIN_WIDTH,
-    trackWidth - titleWidth - DEFAULT_RESULT_LINE_COLUMN_WIDTH,
-  )
+  const trackWidth = Math.round(availableTrackWidth)
+  const titleWidth =
+    trackWidth > 0
+      ? Math.min(
+          DEFAULT_RESULT_TITLE_MAX_WIDTH,
+          Math.max(
+            RESULT_COLUMN_MIN_WIDTH,
+            Math.round(trackWidth * DEFAULT_RESULT_TITLE_COLUMN_RATIO),
+          ),
+        )
+      : DEFAULT_RESULT_TITLE_WIDTH
 
-  return [matchWidth, titleWidth]
+  return [titleWidth, DEFAULT_RESULT_LINE_COLUMN_WIDTH]
 }
 
+/// 返回 [匹配, 标题, 行号]：标题与行号用固定宽度，匹配列取剩余宽度。
 export function getFindResultColumnWidths(
   fixedWidths: ResultFixedColumnWidths,
   availableTrackWidth: number,
 ): ResultColumnWidths {
-  const matchWidth = Math.max(RESULT_COLUMN_MIN_WIDTH, Math.round(fixedWidths[0]))
-  const titleWidth = Math.max(RESULT_COLUMN_MIN_WIDTH, Math.round(fixedWidths[1]))
-  const lineWidth = Math.max(
+  const titleWidth = Math.max(RESULT_COLUMN_MIN_WIDTH, Math.round(fixedWidths[0]))
+  const lineWidth = Math.max(RESULT_COLUMN_MIN_WIDTH, Math.round(fixedWidths[1]))
+  const matchWidth = Math.max(
     RESULT_COLUMN_MIN_WIDTH,
-    Math.round(availableTrackWidth - matchWidth - titleWidth),
+    Math.round(availableTrackWidth - titleWidth - lineWidth),
   )
 
   return [matchWidth, titleWidth, lineWidth]
@@ -169,54 +177,49 @@ function normalizeFindResultColumnWidth(width: number) {
   return Math.max(RESULT_COLUMN_MIN_WIDTH, Math.round(width))
 }
 
-function getFindResultDragColumnMaxWidth(currentWidth: number, maxColumnWidth: number) {
-  return Math.max(normalizeFindResultColumnWidth(currentWidth), maxColumnWidth)
+/// 从持久化快照恢复固定列宽度：只取标题（[1]）与行号（[2]），并夹到合理范围，
+/// 避免旧版本把「行号 = 剩余宽度」存成大值时，升级后列宽异常。
+function restoredFixedColumnWidths(stored: ResultColumnWidths): ResultFixedColumnWidths {
+  return [
+    Math.min(DEFAULT_RESULT_TITLE_MAX_WIDTH, Math.max(RESULT_COLUMN_MIN_WIDTH, stored[1])),
+    Math.min(DEFAULT_RESULT_LINE_MAX_WIDTH, Math.max(RESULT_COLUMN_MIN_WIDTH, stored[2])),
+  ]
 }
 
-function clampFindResultColumnWidthForDrag(
-  width: number,
-  currentWidth: number,
-  maxColumnWidth: number,
-) {
-  return Math.min(
-    normalizeFindResultColumnWidth(width),
-    getFindResultDragColumnMaxWidth(currentWidth, maxColumnWidth),
-  )
-}
-
+/// 拖拽调整固定列（标题 / 行号）。匹配列自动吃掉剩余宽度。
 export function resizeFindResultFixedColumnWidths(
   startWidths: ResultFixedColumnWidths,
   resizeIndex: ResultColumnResizeIndex,
   deltaX: number,
   maxColumnWidth?: number,
+  availableTrackWidth?: number,
 ): ResultFixedColumnWidths {
   const delta = Math.round(deltaX)
   const maxWidth = normalizeFindResultColumnMaxWidth(maxColumnWidth)
-  const currentWidths: ResultFixedColumnWidths = [
-    normalizeFindResultColumnWidth(startWidths[0]),
-    normalizeFindResultColumnWidth(startWidths[1]),
-  ]
+  const titleWidth = normalizeFindResultColumnWidth(startWidths[0])
+  const lineWidth = normalizeFindResultColumnWidth(startWidths[1])
+  const trackWidth =
+    Number.isFinite(availableTrackWidth) && (availableTrackWidth ?? 0) > 0
+      ? Math.round(availableTrackWidth!)
+      : 0
 
-  if (resizeIndex === 0) {
-    const splitWidth = currentWidths[0] + currentWidths[1]
-    const matchMaxWidth = getFindResultDragColumnMaxWidth(currentWidths[0], maxWidth)
-    const titleMaxWidth = getFindResultDragColumnMaxWidth(currentWidths[1], maxWidth)
-    const minMatchWidth = Math.max(RESULT_COLUMN_MIN_WIDTH, splitWidth - titleMaxWidth)
-    const maxMatchWidth = Math.min(matchMaxWidth, splitWidth - RESULT_COLUMN_MIN_WIDTH)
-    const nextMatchWidth = currentWidths[0] + delta
-
-    if (minMatchWidth <= maxMatchWidth) {
-      const matchWidth = Math.min(Math.max(nextMatchWidth, minMatchWidth), maxMatchWidth)
-      return [matchWidth, splitWidth - matchWidth]
-    }
-
-    return currentWidths
+  const clampForDrag = (value: number, otherColumnWidth: number) => {
+    // 保证匹配列至少保留最小宽度，不让整行溢出。
+    const upperByTrack =
+      trackWidth > 0
+        ? trackWidth - otherColumnWidth - RESULT_COLUMN_MIN_WIDTH
+        : Number.POSITIVE_INFINITY
+    const upper = Math.max(RESULT_COLUMN_MIN_WIDTH, Math.min(maxWidth, upperByTrack))
+    return Math.min(Math.max(RESULT_COLUMN_MIN_WIDTH, Math.round(value)), upper)
   }
 
-  return [
-    currentWidths[0],
-    clampFindResultColumnWidthForDrag(currentWidths[1] + delta, currentWidths[1], maxWidth),
-  ]
+  if (resizeIndex === 0) {
+    // 匹配列 | 标题列 边界：右拖 = 匹配列变宽、标题列变窄。
+    return [clampForDrag(titleWidth - delta, lineWidth), lineWidth]
+  }
+
+  // 标题列 | 行号列 边界：右拖 = 行号列变窄。
+  return [titleWidth, clampForDrag(lineWidth - delta, titleWidth)]
 }
 
 const flushedInputStyles = {
@@ -328,7 +331,7 @@ const FindPage = () => {
 
   const persistResultColumnWidths = (fixedWidths: ResultFixedColumnWidths) => {
     updateConfigs({
-      // Persist a snapshot of all columns, but only match/title are restored as fixed widths.
+      // Persist a snapshot of all columns; only title/line are restored as fixed widths.
       find_result_column_widths: getFindResultColumnWidths(fixedWidths, resultAvailableTrackWidth),
     }).catch((e) => console.error(e))
   }
@@ -376,6 +379,7 @@ const FindPage = () => {
         resizeIndex,
         clientX - previousClientX,
         maxColumnWidth,
+        resultAvailableTrackWidth,
       )
       currentWidths = nextWidths
       previousClientX = clientX
@@ -554,7 +558,7 @@ const FindPage = () => {
 
     if (!resultColumnsHydratedRef.current) {
       if (storedWidths) {
-        const fixedWidths: ResultFixedColumnWidths = [storedWidths[0], storedWidths[1]]
+        const fixedWidths = restoredFixedColumnWidths(storedWidths)
         resultColumnsHydratedRef.current = true
         // eslint-disable-next-line react-hooks/set-state-in-effect -- mirror persisted widths into local drag state after config hydration
         setResultFixedColumnWidths(fixedWidths)
@@ -572,7 +576,7 @@ const FindPage = () => {
     }
 
     if (storedWidths) {
-      const fixedWidths: ResultFixedColumnWidths = [storedWidths[0], storedWidths[1]]
+      const fixedWidths = restoredFixedColumnWidths(storedWidths)
       setResultFixedColumnWidths((prev) =>
         prev[0] === fixedWidths[0] && prev[1] === fixedWidths[1] ? prev : fixedWidths,
       )
@@ -1113,20 +1117,31 @@ const FindPage = () => {
           </ScrollArea>
         </Stack>
 
-        <Group className={styles.status_bar} w="100%" py="8px" px="16px" gap="16px">
+        <Group
+          className={styles.status_bar}
+          w="100%"
+          py="8px"
+          px="16px"
+          gap="16px"
+          wrap="nowrap"
+        >
           {isBusy ? (
             <Loader size="sm" />
           ) : searchError ? (
-            <span className={styles.error_text}>{searchError}</span>
+            <span className={styles.status_text} title={searchError}>
+              {searchError}
+            </span>
           ) : (
-            <Group gap="12px" wrap="nowrap">
-              <span>
+            <Group gap="12px" wrap="nowrap" style={{ minWidth: 0 }}>
+              <span className={styles.status_text}>
                 {i18n.trans(findPositions.length > 1 ? 'items_found' : 'item_found', [
                   findPositions.length.toLocaleString(),
                 ])}
               </span>
               {isTruncated ? (
-                <span className={styles.error_text}>{lang.find_truncated}</span>
+                <span className={styles.error_text} style={{ flexShrink: 0 }}>
+                  {lang.find_truncated}
+                </span>
               ) : null}
             </Group>
           )}
@@ -1134,6 +1149,7 @@ const FindPage = () => {
           <Button
             size="sm"
             variant="outline"
+            style={{ flexShrink: 0 }}
             disabled={isActionDisabled || !canReplaceAll}
             onClick={replaceAll}
           >
@@ -1142,13 +1158,14 @@ const FindPage = () => {
           <Button
             size="sm"
             variant="filled"
+            style={{ flexShrink: 0 }}
             disabled={isActionDisabled || findPositions.length === 0 || !canReplace}
             onClick={replaceOne}
           >
             {lang.replace}
           </Button>
 
-          <ActionIcon.Group>
+          <ActionIcon.Group style={{ flexShrink: 0 }}>
             <ActionIcon
               aria-label="previous"
               variant="outline"

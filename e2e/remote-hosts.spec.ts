@@ -13,11 +13,13 @@ test.describe('remote hosts', () => {
   test('refreshes a remote hosts entry and updates its details', async ({ page }) => {
     await page.locator('[data-id="remote-blocklist"]').click()
     await showRightPanel(page)
-    await expect(page.getByText('2026-05-08 10:00:00')).toBeVisible()
+    // 时间戳同时出现在列表项第二行与右侧面板，需限定到面板内。
+    const rightPanel = page.getByTestId('right-panel')
+    await expect(rightPanel.getByText('2026-05-08 10:00:00')).toBeVisible()
 
     await page.getByRole('button', { name: 'Refresh' }).click()
 
-    await expect(page.getByText('2026-05-08 12:00:00')).toBeVisible()
+    await expect(rightPanel.getByText('2026-05-08 12:00:00')).toBeVisible()
     await expect
       .poll(async () => {
         const state = await getMockState(page)
@@ -114,11 +116,12 @@ test.describe('remote hosts', () => {
 
     await page.locator('[data-id="remote-blocklist"]').click()
     await showRightPanel(page)
-    await expect(page.getByText('2026-05-08 10:00:00')).toBeVisible()
+    const rightPanel = page.getByTestId('right-panel')
+    await expect(rightPanel.getByText('2026-05-08 10:00:00')).toBeVisible()
     await page.getByRole('button', { name: 'Refresh' }).click()
 
-    await expect(page.getByText('2026-05-08 10:00:00')).toBeVisible()
-    await expect(page.getByText('2026-05-08 12:00:00')).toHaveCount(0)
+    await expect(rightPanel.getByText('2026-05-08 10:00:00')).toBeVisible()
+    await expect(rightPanel.getByText('2026-05-08 12:00:00')).toHaveCount(0)
     await expect
       .poll(async () => {
         const state = await getMockState(page)

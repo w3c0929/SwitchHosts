@@ -46,11 +46,40 @@ use crate::{
 pub const FIND_WINDOW_LABEL: &str = "find";
 const FIND_WINDOW_READY_EVENT: &str = "find_window_ready";
 
-const FIND_WINDOW_WIDTH: f64 = 480.0;
-const FIND_WINDOW_HEIGHT: f64 = 400.0;
-const FIND_WINDOW_MIN_WIDTH: f64 = 400.0;
-const FIND_WINDOW_MIN_HEIGHT: f64 = 400.0;
+/// 默认目标尺寸（逻辑像素）。
+const FIND_WINDOW_TARGET_WIDTH: f64 = 900.0;
+const FIND_WINDOW_TARGET_HEIGHT: f64 = 640.0;
+/// 不超过屏幕宽 / 高的这个比例，避免小屏溢出。
+const FIND_WINDOW_SCREEN_WIDTH_RATIO: f64 = 0.94;
+const FIND_WINDOW_SCREEN_HEIGHT_RATIO: f64 = 0.92;
+/// 主显示器查询失败时按 1920×1080 估算。
+const FIND_WINDOW_FALLBACK_SCREEN_W: f64 = 1920.0;
+const FIND_WINDOW_FALLBACK_SCREEN_H: f64 = 1080.0;
+const FIND_WINDOW_MIN_WIDTH: f64 = 900.0;
+const FIND_WINDOW_MIN_HEIGHT: f64 = 640.0;
 const FIND_WINDOW_READY_FALLBACK_MS: u64 = 1500;
+
+/// 查找窗口的默认尺寸：按主显示器大小取比例，再夹到上下限之间。
+/// 原先是固定 480×400，结果区过窄导致底部按钮换行。
+fn find_window_size<R: Runtime>(app: &AppHandle<R>) -> (f64, f64) {
+    let (screen_w, screen_h) = match app.primary_monitor() {
+        Ok(Some(monitor)) => (
+            monitor.size().width as f64 / monitor.scale_factor(),
+            monitor.size().height as f64 / monitor.scale_factor(),
+        ),
+        _ => (FIND_WINDOW_FALLBACK_SCREEN_W, FIND_WINDOW_FALLBACK_SCREEN_H),
+    };
+    find_window_size_from_screen(screen_w, screen_h)
+}
+
+/// 纯函数版本，便于单测：按屏幕逻辑尺寸算窗口尺寸。
+fn find_window_size_from_screen(screen_w: f64, screen_h: f64) -> (f64, f64) {
+    let max_width = (screen_w * FIND_WINDOW_SCREEN_WIDTH_RATIO).max(FIND_WINDOW_MIN_WIDTH);
+    let max_height = (screen_h * FIND_WINDOW_SCREEN_HEIGHT_RATIO).max(FIND_WINDOW_MIN_HEIGHT);
+    let width = FIND_WINDOW_TARGET_WIDTH.min(max_width).max(FIND_WINDOW_MIN_WIDTH);
+    let height = FIND_WINDOW_TARGET_HEIGHT.min(max_height).max(FIND_WINDOW_MIN_HEIGHT);
+    (width.round(), height.round())
+}
 
 /// Per-window state for the renderer-ready gate. A new instance is
 /// installed every time we create a fresh find webview; on re-create we
@@ -900,10 +929,12 @@ fn create_find_window<R: Runtime + 'static>(
     let url = WebviewUrl::App("#/find".into());
     let configured_theme = configured_theme(app.state::<AppState>().inner());
     let initial_theme = configured_theme.unwrap_or(Theme::Light);
+    let (width, height) = find_window_size(app);
     let builder = WebviewWindowBuilder::new(app, FIND_WINDOW_LABEL, url)
         .title(i18n::find_window_title(app))
-        .inner_size(FIND_WINDOW_WIDTH, FIND_WINDOW_HEIGHT)
+        .inner_size(width, height)
         .min_inner_size(FIND_WINDOW_MIN_WIDTH, FIND_WINDOW_MIN_HEIGHT)
+        .center()
         .resizable(true)
         .maximizable(false)
         .minimizable(false)
@@ -1350,5 +1381,15 @@ mod tests {
             find_in_manifest(&state, "needle", &FindOptions::default(), &|| true).unwrap();
         assert!(result.cancelled);
         assert!(result.items.is_empty());
+    }
+
+    #[test]
+    fn find_window_size_uses_the_target_and_fits_small_screens() {
+        // 用户屏幕 2560×1440 @150%：逻辑 1707×960，目标 900×640 直接放下。
+        assert_eq!(find_window_size_from_screen(1707.0, 960.0), (900.0, 640.0));
+        // 超大屏不放大，保持目标尺寸。
+        assert_eq!(find_window_size_from_screen(3840.0, 2160.0), (900.0, 640.0));
+        // 小屏不低于最小尺寸（布局下限）。
+        assert_eq!(find_window_size_from_screen(1366.0, 768.0), (900.0, 640.0));
     }
 }
