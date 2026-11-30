@@ -130,6 +130,8 @@ export interface BuildExtensionsOptions {
   onGutterClick: (lineIndex: number) => void
   /** 打开注释里的链接（Ctrl/Cmd + 点击）。 */
   onOpenUrl: (url: string) => void
+  /** 光标所在行变化（1 起），供 Markdown 大纲高亮使用。 */
+  onSelectionChange?: (line: number) => void
   /** macOS 用 Cmd，其它平台用 Ctrl。 */
   isMac?: boolean
   /** Markdown 源码模式：启用 Markdown 语法高亮，关闭 hosts 专用高亮与行号点击注释。 */
@@ -146,6 +148,7 @@ export function buildExtensions({
   onDocChange,
   onGutterClick,
   onOpenUrl,
+  onSelectionChange,
   isMac = false,
   markdown: isMarkdown = false,
 }: BuildExtensionsOptions): BuiltExtensions {
@@ -184,6 +187,9 @@ export function buildExtensions({
     hostsTheme,
     EditorView.updateListener.of((u) => {
       if (u.docChanged) onDocChange(u.state.doc.toString())
+      if (onSelectionChange && (u.selectionSet || u.docChanged)) {
+        onSelectionChange(u.state.doc.lineAt(u.state.selection.main.head).number)
+      }
     }),
     readOnlyCompartment.of(readOnlyExtensions(initialReadOnly)),
   ]

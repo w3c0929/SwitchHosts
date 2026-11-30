@@ -12,6 +12,7 @@ import SwitchButton from '@renderer/components/SwitchButton'
 import { actions, agent } from '@renderer/core/agent'
 import useOnBroadcast from '@renderer/core/useOnBroadcast'
 import useConfigs from '@renderer/models/useConfigs'
+import { mdOutlineShowAtom } from '@renderer/stores/ui'
 import useHostsData from '@renderer/models/useHostsData'
 import useI18n from '@renderer/models/useI18n'
 import {
@@ -19,6 +20,7 @@ import {
   IconLayoutSidebarLeftExpand,
   IconLayoutSidebarRightCollapse,
   IconLayoutSidebarRightExpand,
+  IconListTree,
   IconMinus,
   IconPlus,
   IconSquare,
@@ -26,6 +28,7 @@ import {
 } from '@tabler/icons-react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import clsx from 'clsx'
+import { useAtom } from 'jotai'
 import { useEffect, useState } from 'react'
 import styles from './index.module.scss'
 
@@ -40,6 +43,8 @@ const TopBar = (props: IProps) => {
   const { lang } = useI18n()
   const { isHostsInTrashcan, currentHosts, isReadOnly } = useHostsData()
   const { configs, updateConfigs } = useConfigs()
+  // 大纲开关只在本会话生效：每次启动默认关闭。
+  const [mdOutlineShow, setMdOutlineShow] = useAtom(mdOutlineShowAtom)
   const [isOn, setIsOn] = useState(!!currentHosts?.on)
   // Markdown 条目才显示「预览 | 预编 | 编辑」切换；模式全局记住（配置项）。
   const isMd = isMarkdownEntry(currentHosts)
@@ -185,6 +190,17 @@ const TopBar = (props: IProps) => {
               }}
             />
           </Flex>
+        ) : null}
+        {isMd ? (
+          <ActionIcon
+            aria-label="Markdown outline"
+            variant={mdOutlineShow ? 'light' : 'subtle'}
+            color="gray"
+            onClick={() => setMdOutlineShow((v) => !v)}
+            data-testid="md-outline-toggle"
+          >
+            <IconListTree size={iconSize} stroke={iconStroke} />
+          </ActionIcon>
         ) : null}
         {isMd ? (
           <Box data-testid="md-view-toggle">

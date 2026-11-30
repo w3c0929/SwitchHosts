@@ -19,6 +19,7 @@ import { EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { useDebounceFn } from 'ahooks'
 import clsx from 'clsx'
+import { useAtomValue } from 'jotai'
 import { useDeferredValue, useEffect, useRef, useState } from 'react'
 import {
   buildExtensions,
@@ -28,6 +29,9 @@ import {
 import { toggleCommentByLine, toggleCommentBySelection } from './hosts_highlight'
 import styles from './HostsEditor.module.scss'
 import MarkdownPreview from './MarkdownPreview'
+import MarkdownOutline from './MarkdownOutline'
+import type { MarkdownHeading } from './markdownHeadings'
+import { mdOutlineShowAtom } from '@renderer/stores/ui'
 
 const HostsEditor = () => {
   const { currentHosts, isReadOnly } = useHostsData()
@@ -60,6 +64,12 @@ const HostsEditor = () => {
   const [mdLoadError, setMdLoadError] = useState<string | null>(null)
   const [splitRatio, setSplitRatio] = useState(0.5)
   const [verticalSplit, setVerticalSplit] = useState(false)
+  // Markdown 大纲：仅本次运行展开（每次启动默认关闭），宽度可拖。
+  const mdOutlineShow = useAtomValue(mdOutlineShowAtom)
+  const showMdOutline = isMd && mdOutlineShow
+  const [outlineWidth, setOutlineWidth] = useState(280)
+  // 编辑模式下的光标行号，驱动大纲高亮。
+  const [cursorLine, setCursorLine] = useState(1)
   const refSplit = useRef<HTMLDivElement>(null)
   const refPreviewScroll = useRef<HTMLDivElement | null>(null)
 
@@ -145,6 +155,50 @@ const HostsEditor = () => {
       refScrollLock.current = null
       refScrollReleaseTimer.current = null
     }, 120)
+  }
+
+  /** 点击大纲项：预览/预编滚动预览，编辑模式移动光标。 */
+  const jumpToHeading = (heading: MarkdownHeading) => {
+    if (showMdPreview || showMdSplit) {
+      const root = refPreviewScroll.current
+      if (!root) return
+      const el = root.querySelectorAll('h1,h2,h3,h4,h5,h6')[heading.index] as
+        | HTMLElement
+        | undefined
+      if (!el) return
+      const top =
+        el.getBoundingClientRect().top - root.getBoundingClientRect().top + root.scrollTop - 8
+      root.scrollTo({ top, behavior: 'smooth' })
+      return
+    }
+    const view = refView.current
+    if (!view) return
+    const lineNo = Math.min(Math.max(1, heading.line), view.state.doc.lines)
+    const pos = view.state.doc.line(lineNo).from
+    view.dispatch({
+      selection: { anchor: pos },
+      effects: EditorView.scrollIntoView(pos, { y: 'start' }),
+    })
+    view.focus()
+  }
+
+  /** 大纲左边缘拖动调宽。 */
+  const onOutlineResizeStart = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault()
+    const startX = e.clientX
+    const startWidth = outlineWidth
+    const onMove = (ev: PointerEvent) => {
+      const next = Math.min(560, Math.max(200, startWidth + (startX - ev.clientX)))
+      setOutlineWidth(next)
+    }
+    const onUp = () => {
+      document.body.style.cursor = ''
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+    }
+    document.body.style.cursor = 'col-resize'
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
   }
 
   /** 编辑区滚动 → 预览区按比例同步。 */
@@ -288,6 +342,7 @@ const HostsEditor = () => {
       onDocChange,
       onGutterClick,
       onOpenUrl,
+      onSelectionChange: setCursorLine,
       isMac: agent.platform === 'darwin',
       markdown: refIsMd.current,
     })
@@ -515,6 +570,7 @@ const HostsEditor = () => {
 
   return (
     <div className={styles.root}>
+      <div className={styles.work_area}>
       <div
         ref={refSplit}
         className={clsx(
@@ -566,8 +622,24 @@ const HostsEditor = () => {
             <div className={styles.md_error_message}>{mdLoadError}</div>
           </div>
         ) : showMdPreview ? (
-          <MarkdownPreview content={previewContent} />
+          <MarkdownPreview
+            content={previewContent}
+            scrollRef={refPreviewScroll}
+            onScroll={onPreviewScroll}
+          />
         ) : null}
+      </div>
+      {showMdOutline && !mdLoadError ? (
+        <MarkdownOutline
+          content={previewContent}
+          width={outlineWidth}
+          mode={showMdPreview ? 'preview' : showMdSplit ? 'split' : 'source'}
+          previewRef={refPreviewScroll}
+          cursorLine={cursorLine}
+          onJump={jumpToHeading}
+          onResizeStart={onOutlineResizeStart}
+        />
+      ) : null}
       </div>
 
       <StatusBar
