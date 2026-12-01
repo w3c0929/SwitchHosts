@@ -73,6 +73,8 @@ export default {
   delete: 'Delete',
   download: 'Download',
   edit: 'Edit',
+  expand_all: 'Expand all',
+  collapse_all: 'Collapse all',
   export: 'Export',
   export_done: 'The export is complete.',
   fail: 'Fail!',
@@ -249,6 +251,7 @@ export default {
   system_hosts_history_help:
     'If the total number of historical records exceeds this limit, the oldest record will be deleted.',
   system_hosts_history_limit: 'Maximum Number of Records: ',
+  history_enabled: 'Record history',
   test: 'Test',
   theme: 'Theme',
   theme_dark: 'Dark',
@@ -289,6 +292,11 @@ export default {
   update_ready_desc: 'Version {0} has been installed and will take effect after restart.',
   url_pick_file: 'Browse Local File',
   url_placeholder: 'http:// or https:// or file://',
+  tls_advanced: 'TLS certificate settings',
+  tls_skip_verify: 'Skip certificate verification',
+  tls_skip_verify_desc: 'Only for test sources with self-signed certificates. Turning this on disables verification and is risky.',
+  tls_custom_ca: 'Custom CA certificates (PEM)',
+  tls_custom_ca_desc: 'HTTPS requests for this scheme also trust these certificates. Multiple certificates are allowed.',
   url_script_desc:
     'This URL points to a local script (.ps1 / .bat / .cmd): it runs as a trigger-type scheme — refreshing executes the script automatically and the result is shown in the right-hand editor. The content never enters the system hosts. Files the script generates are written next to the script by default; use "Local Save Path" below to choose a different output directory.',
   usage_data_agree: 'Yes, Submit Anonymized Usage Data',

@@ -25,6 +25,7 @@ use super::elevation::write_privileged;
 use super::error::HostsApplyError;
 
 const CONTENT_START_MARKER: &str = "# --- SWITCHHOSTS_CONTENT_START ---";
+const CONTENT_END_MARKER: &str = "# --- SWITCHHOSTS_CONTENT_END ---";
 
 #[cfg(not(target_os = "windows"))]
 const UNIX_SYSTEM_HOSTS_PATH: &str = "/etc/hosts";
@@ -184,18 +185,95 @@ fn restore_line_endings(s: &str) -> String {
 
 // ---- append-mode helper ----------------------------------------------------
 
+/// Rebuild the hosts file around the SwitchHosts-managed section.
+///
+/// Layout: `head`（START 之前，原样保留）+ START/END 包裹的托管区 +
+/// `tail`（END 之后，原样保留）。保留 tail 是关键：其它工具（Docker
+/// Desktop、VPN 客户端）追加到文件末尾的记录不会再被下一次应用丢弃。
+///
+/// 托管内容为空但存在 tail 时保留一个空的 START/END 锚点：否则下一次
+/// 非空应用会在 tail 之后重建托管区，把顺序颠倒（hosts 先匹配先生效）。
+///
+/// 接缝统一整理（head 去尾空白、tail 去首尾空白、标记两侧固定空行），
+/// 保证相同内容重复应用得到完全相同的字节，写入前的比较才可靠。
 fn make_append_content(previous_lf: &str, new_content_lf: &str) -> String {
-    let head = match previous_lf.find(CONTENT_START_MARKER) {
-        Some(idx) => previous_lf[..idx].trim_end().to_string(),
-        None => previous_lf.trim_end().to_string(),
-    };
+    let (head, tail) = split_around_managed_section(previous_lf);
+    let head = head.trim_end();
+    let tail = tail.trim();
+    let content = strip_marker_lines(new_content_lf);
+    let content = content.trim();
 
-    if new_content_lf.is_empty() {
-        // 没有启用的 hosts 内容时，不添加额外换行
-        return head;
+    let mut parts: Vec<String> = Vec::new();
+    if !head.is_empty() {
+        parts.push(head.to_string());
+    }
+    if !content.is_empty() {
+        parts.push(format!(
+            "{CONTENT_START_MARKER}\n\n{content}\n\n{CONTENT_END_MARKER}"
+        ));
+    } else if !tail.is_empty() {
+        parts.push(format!("{CONTENT_START_MARKER}\n\n{CONTENT_END_MARKER}"));
+    }
+    if !tail.is_empty() {
+        parts.push(tail.to_string());
     }
 
-    format!("{head}\n\n{CONTENT_START_MARKER}\n\n{new_content_lf}")
+    let mut result = parts.join("\n\n");
+    result.push('\n');
+    result
+}
+
+/// 标记只有独占一行时才算边界；行内注释里引用的标记属于内容。
+fn is_marker_line(line: &str) -> bool {
+    let trimmed = line.trim();
+    trimmed == CONTENT_START_MARKER || trimmed == CONTENT_END_MARKER
+}
+
+/// 把旧 hosts 内容拆成 (head, tail)。
+///
+/// END 只在 START 之后查找；START 之前出现的孤立 END 留在 head 里不动。
+/// 没有 END（旧版本写出的文件）时 tail 为空：START 到文件末尾都归
+/// SwitchHosts 所有，与旧行为一致。
+fn split_around_managed_section(previous_lf: &str) -> (&str, &str) {
+    let Some((start_begin, start_end)) = find_marker_line(previous_lf, 0, CONTENT_START_MARKER)
+    else {
+        return (previous_lf, "");
+    };
+
+    let head = &previous_lf[..start_begin];
+
+    match find_marker_line(previous_lf, start_end, CONTENT_END_MARKER) {
+        Some((_, end_end)) => (head, &previous_lf[end_end..]),
+        None => (head, ""),
+    }
+}
+
+/// 找到 `from` 之后第一行（trim 后）等于 `marker` 的行，返回行首与行尾
+/// 字节偏移（行尾不含换行符）。
+fn find_marker_line(text: &str, from: usize, marker: &str) -> Option<(usize, usize)> {
+    let mut line_start = from;
+    for segment in text[from..].split_inclusive('\n') {
+        let line = segment.strip_suffix('\n').unwrap_or(segment);
+        if line.trim() == marker {
+            return Some((line_start, line_start + line.len()));
+        }
+        line_start += segment.len();
+    }
+    None
+}
+
+/// 聚合内容里若整行就是标记行，直接丢掉：否则下一次解析会提前结束
+/// 托管区，把剩余内容永久漏进 tail。只是包含标记子串的行不受影响。
+fn strip_marker_lines(content_lf: &str) -> String {
+    if !content_lf.lines().any(is_marker_line) {
+        return content_lf.to_string();
+    }
+
+    content_lf
+        .lines()
+        .filter(|line| !is_marker_line(line))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 // ---- comparison hash --------------------------------------------------------
@@ -213,7 +291,67 @@ fn hash_str(s: &str) -> u64 {
 mod tests {
     use std::path::Path;
 
-    use super::windows_hosts_path_from_windows_dir;
+    use super::{
+        make_append_content, windows_hosts_path_from_windows_dir, CONTENT_END_MARKER,
+        CONTENT_START_MARKER,
+    };
+
+    #[test]
+    fn append_preserves_records_after_the_end_marker() {
+        let previous = format!(
+            "# local\n\n{CONTENT_START_MARKER}\n\nold\n\n{CONTENT_END_MARKER}\n\n# docker\n127.0.0.1 docker.test\n"
+        );
+        let next = make_append_content(&previous, "new\n");
+        assert!(next.starts_with("# local\n\n"));
+        assert!(next.contains(&format!("{CONTENT_START_MARKER}\n\nnew\n\n{CONTENT_END_MARKER}")));
+        // 其它工具追加的记录必须保留。
+        assert!(next.contains("# docker\n127.0.0.1 docker.test"));
+        assert!(next.ends_with("127.0.0.1 docker.test\n"));
+    }
+
+    #[test]
+    fn append_replaces_legacy_section_without_end_marker() {
+        let previous =
+            format!("# local\n\n{CONTENT_START_MARKER}\n\nold\n127.0.0.1 stale.test\n");
+        let next = make_append_content(&previous, "new\n");
+        assert!(next.contains(&format!("{CONTENT_START_MARKER}\n\nnew\n\n{CONTENT_END_MARKER}")));
+        assert!(!next.contains("stale.test"));
+        // 旧文件在本次应用后补上 END 标记。
+        assert_eq!(next.matches(CONTENT_END_MARKER).count(), 1);
+    }
+
+    #[test]
+    fn append_is_idempotent() {
+        let previous = format!(
+            "head\n\n{CONTENT_START_MARKER}\n\nold\n\n{CONTENT_END_MARKER}\n\ntail\n"
+        );
+        let once = make_append_content(&previous, "same\n");
+        let twice = make_append_content(&once, "same\n");
+        assert_eq!(once, twice);
+    }
+
+    #[test]
+    fn append_keeps_anchor_when_content_is_empty_but_tail_exists() {
+        let previous = format!(
+            "head\n\n{CONTENT_START_MARKER}\n\nold\n\n{CONTENT_END_MARKER}\n\ntail\n"
+        );
+        let next = make_append_content(&previous, "");
+        assert!(next.contains(&format!("{CONTENT_START_MARKER}\n\n{CONTENT_END_MARKER}")));
+        assert!(next.contains("tail"));
+        // 锚点必须在 tail 之前（hosts 先匹配先生效）。
+        let start = next.find(CONTENT_START_MARKER).unwrap();
+        let tail = next.find("tail").unwrap();
+        assert!(start < tail);
+    }
+
+    #[test]
+    fn append_strips_marker_lines_from_content() {
+        let content = format!("127.0.0.1 a.test\n{CONTENT_END_MARKER}\n127.0.0.1 b.test\n");
+        let next = make_append_content("", &content);
+        assert_eq!(next.matches(CONTENT_END_MARKER).count(), 1);
+        assert!(next.contains("127.0.0.1 a.test"));
+        assert!(next.contains("127.0.0.1 b.test"));
+    }
 
     #[test]
     fn windows_hosts_path_uses_resolved_windows_directory() {

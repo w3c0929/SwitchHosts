@@ -22,6 +22,10 @@ export interface IHostsListObject {
   show_content?: boolean
   // 关联的本地 Markdown 文件绝对路径：内容直接读写该文件（永不进系统 hosts）
   md_path?: string
+  // 远程方案 TLS：额外信任的 CA 证书（PEM，可多张）
+  custom_ca_pem?: string
+  // 远程方案 TLS：是否跳过证书校验（仅建议用于自签名测试源）
+  skip_tls_verify?: boolean
   // 下载型方案的通知：当前渠道（wecom 企业微信 / dingtalk 钉钉 / other 其他）
 // webhook 地址列表已迁移到全局配置（ConfigsType.notify_webhooks），所有方案共用一份
 // 此处仅保留面板状态（渠道选择）和 per-scheme 的消息模板/格式

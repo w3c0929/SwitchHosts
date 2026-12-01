@@ -33,6 +33,8 @@ pub struct AppConfig {
     // preferences
     pub write_mode: String, // "overwrite" | "append" | ""
     pub history_limit: u32,
+    /// 是否记录系统 hosts 历史版本。关闭后应用 hosts 不再写历史。
+    pub history_enabled: bool,
     pub locale: Option<String>,
     pub theme: String, // "light" | "dark" | "system"
     pub choice_mode: u8,
@@ -98,6 +100,7 @@ impl Default for AppConfig {
 
             write_mode: "append".to_string(),
             history_limit: 50,
+            history_enabled: true,
             locale: None,
             theme: "system".to_string(),
             choice_mode: 2,

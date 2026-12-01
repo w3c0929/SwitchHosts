@@ -281,7 +281,7 @@ async fn refresh_one_impl<R: Runtime>(
             }
         }
     } else if as_hosts {
-        let new_content = fetch_remote(&url, state).await.map_err(|e| {
+        let new_content = fetch_remote(&url, state, &snapshot).await.map_err(|e| {
             // hosts 型方案刷新失败时也推送通知
             let message = match &e {
                 RefreshError::Fetch { message } => message.clone(),
@@ -340,7 +340,7 @@ async fn refresh_one_impl<R: Runtime>(
         match snapshot.get("save_path").and_then(Value::as_str) {
             Some(p) if !p.trim().is_empty() => {
                 let save_path = p.trim();
-                let result = download_to_file(&url, save_path, state).await;
+                let result = download_to_file(&url, save_path, state, &snapshot).await;
                 match result {
                     Ok(()) => {
                         // 下载成功后，尝试读取文件内容写回 entries 缓存，
@@ -394,7 +394,7 @@ async fn refresh_one_impl<R: Runtime>(
             _ => {
                 // 触发型：读取响应文本并写回内部缓存（右侧编辑器在
                 // hosts_refreshed 时自动重新加载显示）。
-                let new_content = fetch_remote(&url, state).await.map_err(|e| {
+                let new_content = fetch_remote(&url, state, &snapshot).await.map_err(|e| {
                     let message = match &e {
                         RefreshError::Fetch { message } => message.clone(),
                         _ => format!("{e:?}"),
@@ -717,12 +717,28 @@ fn should_refresh_all_on_startup<R: Runtime>(app: &AppHandle<R>) -> bool {
 
 // ---- fetch -----------------------------------------------------------------
 
-async fn fetch_remote(url: &str, state: &AppState) -> Result<String, RefreshError> {
+/// 读取远程方案上的 TLS 覆盖设置（均可选）。
+fn node_tls_options(node: &Value) -> (Option<&str>, bool) {
+    let ca_pem = node.get("custom_ca_pem").and_then(Value::as_str);
+    let skip_verify = node
+        .get("skip_tls_verify")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    (ca_pem, skip_verify)
+}
+
+async fn fetch_remote(
+    url: &str,
+    state: &AppState,
+    node: &Value,
+) -> Result<String, RefreshError> {
     if let Some(stripped) = url.strip_prefix("file://") {
         return read_file_url(stripped, url);
     }
 
-    let client = http::build_client(state).map_err(|message| RefreshError::Fetch { message })?;
+    let (ca_pem, skip_verify) = node_tls_options(node);
+    let client = http::build_client_with_tls(state, ca_pem, skip_verify)
+        .map_err(|message| RefreshError::Fetch { message })?;
     let response = client
         .get(url)
         .send()
@@ -793,6 +809,7 @@ async fn download_to_file(
     url: &str,
     save_path: &str,
     state: &AppState,
+    node: &Value,
 ) -> Result<(), RefreshError> {
     let target = PathBuf::from(save_path);
 
@@ -805,7 +822,8 @@ async fn download_to_file(
         });
     }
 
-    let client = http::build_download_client(state)
+    let (ca_pem, skip_verify) = node_tls_options(node);
+    let client = http::build_download_client_with_tls(state, ca_pem, skip_verify)
         .map_err(|message| RefreshError::Fetch { message })?;
     let mut response = client
         .get(url)

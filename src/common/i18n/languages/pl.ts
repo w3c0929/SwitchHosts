@@ -75,6 +75,8 @@ export default {
   delete: 'Usuń',
   download: 'Pobierz',
   edit: 'Edytuj',
+  expand_all: 'Rozwiń wszystko',
+  collapse_all: 'Zwiń wszystko',
   export: 'Eksportuj',
   export_done: 'Eksport został ukończony.',
   fail: 'Błąd!',
@@ -251,6 +253,7 @@ export default {
   system_hosts_history_help:
     'Jeśli całkowita liczba rekordów historycznych przekroczy ten limit, najstarszy rekord zostanie usunięty.',
   system_hosts_history_limit: 'Maksymalna liczba rekordów: ',
+  history_enabled: 'Zapisuj historię',
   test: 'Test',
   theme: 'Motyw',
   theme_dark: 'Ciemny',
@@ -291,6 +294,11 @@ export default {
   update_ready_desc: 'Wersja {0} została zainstalowana i zacznie działać po ponownym uruchomieniu.',
   url_pick_file: 'Wybierz plik lokalny',
   url_placeholder: 'http:// lub https:// lub file://',
+  tls_advanced: 'Ustawienia certyfikatu TLS',
+  tls_skip_verify: 'Pomiń weryfikację certyfikatu',
+  tls_skip_verify_desc: 'Tylko dla źródeł testowych z certyfikatem z podpisem własnym. Włączenie wyłącza weryfikację — ryzykowne.',
+  tls_custom_ca: 'Własne certyfikaty CA (PEM)',
+  tls_custom_ca_desc: 'Te certyfikaty będą dodatkowo zaufane dla żądań HTTPS tego elementu. Można podać kilka.',
   url_script_desc:
     'Ten adres URL wskazuje lokalny skrypt (.ps1 / .bat / .cmd): działa jako schemat wyzwalany — odświeżenie automatycznie uruchamia skrypt, a wynik jest wyświetlany w edytorze po prawej. Treść nigdy nie trafia do systemowych hosts. Pliki generowane przez skrypt są domyślnie zapisywane obok skryptu; użyj „Lokalnej ścieżki zapisu" poniżej, aby wybrać inny katalog wyjściowy.',
   usage_data_agree: 'Tak, prześlij anonimowe dane użytkowania',

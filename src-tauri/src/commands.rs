@@ -671,11 +671,12 @@ pub async fn apply_hosts_selection<R: Runtime>(
         }
     };
 
-    let (write_mode, history_limit, cmd_after_apply) = {
+    let (write_mode, history_limit, history_enabled, cmd_after_apply) = {
         let cfg = state.config.lock().expect("config mutex poisoned");
         (
             cfg.write_mode.clone(),
             cfg.history_limit as i32,
+            cfg.history_enabled,
             cfg.cmd_after_hosts_apply.clone(),
         )
     };
@@ -700,7 +701,7 @@ pub async fn apply_hosts_selection<R: Runtime>(
     // insert the new content). Skip the journal updates entirely when
     // the file was already up-to-date — we don't want a noop apply
     // to spam the history.
-    if !outcome.unchanged {
+    if history_enabled && !outcome.unchanged {
         let history_path = state.paths.histories_dir.join("system-hosts.json");
         let now_ms = chrono::Utc::now().timestamp_millis();
 

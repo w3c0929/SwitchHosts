@@ -17,6 +17,8 @@ const configs = {
   // preferences
   write_mode: 'append' as WriteModeType,
   history_limit: 50,
+  // 是否记录系统 hosts 历史版本
+  history_enabled: true,
   locale: undefined as DefaultLocaleType,
   theme: 'system' as ThemeType,
   choice_mode: 2 as FolderModeType,

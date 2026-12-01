@@ -5,7 +5,9 @@
 
 import logo from '@/assets/logo@4x.png'
 import events from '@common/events'
+import { flatten } from '@common/hostsFn'
 import { isMarkdownEntry } from '@common/markdown'
+import type { IHostsListObject } from '@common/data'
 import { ActionIcon, Badge, Box, Divider, Flex, SegmentedControl } from '@mantine/core'
 import ItemIcon from '@renderer/components/ItemIcon'
 import SwitchButton from '@renderer/components/SwitchButton'
@@ -16,6 +18,8 @@ import { mdOutlineShowAtom } from '@renderer/stores/ui'
 import useHostsData from '@renderer/models/useHostsData'
 import useI18n from '@renderer/models/useI18n'
 import {
+  IconChevronsDown,
+  IconChevronsUp,
   IconLayoutSidebarLeftCollapse,
   IconLayoutSidebarLeftExpand,
   IconLayoutSidebarRightCollapse,
@@ -38,10 +42,24 @@ interface IProps {
   useSystemWindowFrame: boolean
 }
 
+/// 递归设置所有文件夹的折叠状态。
+const setFoldersCollapsed = (
+  list: IHostsListObject[],
+  collapsed: boolean,
+): IHostsListObject[] =>
+  list.map((item) => {
+    if (item.type !== 'folder') return item
+    return {
+      ...item,
+      is_collapsed: collapsed,
+      children: item.children ? setFoldersCollapsed(item.children, collapsed) : item.children,
+    }
+  })
+
 const TopBar = (props: IProps) => {
   const { showLeftPanel, showRightPanel } = props
   const { lang } = useI18n()
-  const { isHostsInTrashcan, currentHosts, isReadOnly } = useHostsData()
+  const { isHostsInTrashcan, currentHosts, isReadOnly, hostsData, setList } = useHostsData()
   const { configs, updateConfigs } = useConfigs()
   // 大纲开关只在本会话生效：每次启动默认关闭。
   const [mdOutlineShow, setMdOutlineShow] = useAtom(mdOutlineShowAtom)
@@ -62,6 +80,10 @@ const TopBar = (props: IProps) => {
   const showAppBrand = agent.platform !== 'darwin'
   const showWindowControls = agent.platform !== 'darwin'
   const currentTitle = currentHosts ? currentHosts.title || lang.untitled : lang.system_hosts
+  // 有任意文件夹处于展开状态 → 按钮执行「折叠全部」。
+  const hasExpandedFolder = flatten(hostsData.list).some(
+    (item) => item.type === 'folder' && !!item.children?.length && !item.is_collapsed,
+  )
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- mirror prop into local optimistic state; also set by useOnBroadcast
@@ -125,6 +147,23 @@ const TopBar = (props: IProps) => {
             color="gray"
           >
             <IconPlus size={iconSize} stroke={iconStroke} />
+          </ActionIcon>
+          <ActionIcon
+            aria-label={hasExpandedFolder ? lang.collapse_all : lang.expand_all}
+            onClick={() => {
+              setList(setFoldersCollapsed(hostsData.list, hasExpandedFolder)).catch((e) =>
+                console.error(e),
+              )
+            }}
+            variant="subtle"
+            color="gray"
+            data-testid="toggle-all-folders"
+          >
+            {hasExpandedFolder ? (
+              <IconChevronsUp size={iconSize} stroke={iconStroke} />
+            ) : (
+              <IconChevronsDown size={iconSize} stroke={iconStroke} />
+            )}
           </ActionIcon>
         </Flex>
       </div>

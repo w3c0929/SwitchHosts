@@ -12,6 +12,7 @@ import {
   Badge,
   Box,
   Button,
+  Collapse,
   Group,
   NumberInput,
   SegmentedControl,
@@ -96,6 +97,8 @@ const EditHostsInfo = () => {
   const [isShow, setIsShow] = useState(false)
   const [isAdd, setIsAdd] = useState(true)
   const [isRefreshing, setIsRefreshing] = useState(false)
+  // 远程方案的 TLS 高级设置默认折叠，避免表单过长。
+  const [tlsOpen, setTlsOpen] = useState(false)
   // 自定义刷新时间的单位；null 表示随当前间隔自动推导
   const [customUnit, setCustomUnit] = useState<CustomUnitKey | null>(null)
   // Webhook 输入框引用（用于 ↑/↓ 方向键在多个 webhook 间切换焦点）
@@ -333,6 +336,40 @@ const EditHostsInfo = () => {
           {isScriptTriggerUrl(hosts?.url) ? (
             <DescriptionText mt="8px">{lang.url_script_desc}</DescriptionText>
           ) : null}
+        </Box>
+
+        <Box className={styles.ln}>
+          <Button variant="subtle" size="sm" px={0} onClick={() => setTlsOpen((v) => !v)}>
+            {lang.tls_advanced}
+          </Button>
+          <Collapse expanded={tlsOpen}>
+            <Box>
+            <Group gap="8px" mt="10px" align="center">
+              <Switch
+                aria-label={lang.tls_skip_verify}
+                checked={hosts?.skip_tls_verify === true}
+                onChange={(e) => onUpdate({ skip_tls_verify: e.currentTarget.checked })}
+              />
+              <Text size="sm">{lang.tls_skip_verify}</Text>
+            </Group>
+            <DescriptionText mt="6px">{lang.tls_skip_verify_desc}</DescriptionText>
+            <Text size="sm" mt="12px" mb="6px">
+              {lang.tls_custom_ca}
+            </Text>
+            <Textarea
+              aria-label={lang.tls_custom_ca}
+              minRows={4}
+              autosize
+              maxRows={10}
+              value={hosts?.custom_ca_pem || ''}
+              placeholder="-----BEGIN CERTIFICATE-----"
+              onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) =>
+                onUpdate({ custom_ca_pem: e.currentTarget.value })
+              }
+            />
+            <DescriptionText mt="6px">{lang.tls_custom_ca_desc}</DescriptionText>
+            </Box>
+          </Collapse>
         </Box>
 
         <Box className={styles.ln}>

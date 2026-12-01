@@ -36,6 +36,7 @@ const IP_RE = /^(\s*)([\w.:%]+)/
 const commentLineDeco = Decoration.line({ class: 'hl-comment' })
 const errorLineDeco = Decoration.line({ class: 'hl-error' })
 const ipMarkDeco = Decoration.mark({ class: 'hl-ip' })
+const commentMarkDeco = Decoration.mark({ class: 'hl-comment' })
 
 function buildDecorations(view: EditorView): DecorationSet {
   const builder = new RangeSetBuilder<Decoration>()
@@ -50,14 +51,21 @@ function buildDecorations(view: EditorView): DecorationSet {
       if (text.length > 0) {
         if (isHostsCommentLine(text)) {
           builder.add(line.from, line.from, commentLineDeco)
-        } else if (!isValidHostsLine(text)) {
-          builder.add(line.from, line.from, errorLineDeco)
         } else {
-          const m = text.match(IP_RE)
-          if (m) {
-            const ipStart = line.from + m[1].length
-            const ipEnd = ipStart + m[2].length
-            builder.add(ipStart, ipEnd, ipMarkDeco)
+          // 行尾注释：从 # 到行末单独着色，记录本身仍按 IP / 错误处理。
+          const commentStart = text.indexOf('#')
+          if (!isValidHostsLine(text)) {
+            builder.add(line.from, line.from, errorLineDeco)
+          } else {
+            const m = text.match(IP_RE)
+            if (m) {
+              const ipStart = line.from + m[1].length
+              const ipEnd = ipStart + m[2].length
+              builder.add(ipStart, ipEnd, ipMarkDeco)
+            }
+          }
+          if (commentStart >= 0) {
+            builder.add(line.from + commentStart, line.to, commentMarkDeco)
           }
         }
       }

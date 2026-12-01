@@ -33,7 +33,16 @@ const USER_AGENT: &str = concat!(
 /// Returns a `String` error so commands can convert it to whatever
 /// renderer-facing shape they need.
 pub fn build_client(state: &AppState) -> Result<reqwest::Client, String> {
-    base_client(DEFAULT_TIMEOUT, true, state)
+    base_client(DEFAULT_TIMEOUT, true, state, None, false)
+}
+
+/// 针对单个远程方案的客户端：可按方案追加信任的 CA，或跳过证书校验。
+pub fn build_client_with_tls(
+    state: &AppState,
+    ca_pem: Option<&str>,
+    skip_verify: bool,
+) -> Result<reqwest::Client, String> {
+    base_client(DEFAULT_TIMEOUT, true, state, ca_pem, skip_verify)
 }
 
 /// Client for binary downloads of fetch-only remote schemes: same
@@ -42,19 +51,40 @@ pub fn build_client(state: &AppState) -> Result<reqwest::Client, String> {
 /// written to disk byte-for-byte, since a binary file served with
 /// `Content-Encoding` must not be silently decompressed into garbage.
 pub fn build_download_client(state: &AppState) -> Result<reqwest::Client, String> {
-    base_client(DEFAULT_TIMEOUT, false, state)
+    base_client(DEFAULT_TIMEOUT, false, state, None, false)
+}
+
+/// 下载型方案的客户端，TLS 覆盖规则同上。
+pub fn build_download_client_with_tls(
+    state: &AppState,
+    ca_pem: Option<&str>,
+    skip_verify: bool,
+) -> Result<reqwest::Client, String> {
+    base_client(DEFAULT_TIMEOUT, false, state, ca_pem, skip_verify)
 }
 
 fn base_client(
     timeout: Duration,
     auto_decompress: bool,
     state: &AppState,
+    ca_pem: Option<&str>,
+    skip_verify: bool,
 ) -> Result<reqwest::Client, String> {
     let mut builder = reqwest::Client::builder()
         .timeout(timeout)
         .user_agent(USER_AGENT);
     if !auto_decompress {
         builder = builder.no_gzip().no_brotli().no_deflate();
+    }
+    if skip_verify {
+        builder = builder.danger_accept_invalid_certs(true);
+    }
+    if let Some(pem) = ca_pem.map(str::trim).filter(|pem| !pem.is_empty()) {
+        let certs = reqwest::Certificate::from_pem_bundle(pem.as_bytes())
+            .map_err(|e| format!("invalid CA certificate: {e}"))?;
+        for cert in certs {
+            builder = builder.add_root_certificate(cert);
+        }
     }
 
     let proxy_url = configured_proxy_url_from_state(state);

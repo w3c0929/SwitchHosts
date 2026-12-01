@@ -77,6 +77,8 @@ const lang: LanguageDict = {
   delete: 'Löschen',
   download: 'Herunterladen',
   edit: 'Bearbeiten',
+  expand_all: 'Alle ausklappen',
+  collapse_all: 'Alle einklappen',
   export: 'Exportieren',
   export_done: 'Der Export ist abgeschlossen.',
   fail: 'Fehlgeschlagen!',
@@ -253,6 +255,7 @@ const lang: LanguageDict = {
   system_hosts_history_help:
     'Wenn die Gesamtzahl der historischen Einträge diese Grenze überschreitet, wird der älteste Eintrag gelöscht.',
   system_hosts_history_limit: 'Maximale Anzahl von Datensätzen: ',
+  history_enabled: 'Verlauf aufzeichnen',
   test: 'Test',
   theme: 'Thema',
   theme_dark: 'Dunkel',
@@ -293,6 +296,11 @@ const lang: LanguageDict = {
   update_ready_desc: 'Version {0} wurde installiert und wird nach einem Neustart wirksam.',
   url_pick_file: 'Lokale Datei auswählen',
   url_placeholder: 'http:// oder https:// oder file://',
+  tls_advanced: 'TLS-Zertifikatseinstellungen',
+  tls_skip_verify: 'Zertifikatsprüfung überspringen',
+  tls_skip_verify_desc: 'Nur für Testquellen mit selbstsignierten Zertifikaten. Aktiviert wird nicht mehr geprüft – riskant.',
+  tls_custom_ca: 'Eigene CA-Zertifikate (PEM)',
+  tls_custom_ca_desc: 'Diese Zertifikate werden für HTTPS-Anfragen dieses Eintrags zusätzlich vertraut. Mehrere sind erlaubt.',
   url_script_desc:
     'Diese URL verweist auf ein lokales Skript (.ps1 / .bat / .cmd): Es wird als Trigger-Schema ausgeführt — beim Aktualisieren wird das Skript automatisch ausgeführt und das Ergebnis im rechten Editor angezeigt. Der Inhalt gelangt nie in die System-hosts. Vom Skript erzeugte Dateien werden standardmäßig neben dem Skript abgelegt; über "Lokalen Speicherpfad" unten kann ein anderer Ausgabeordner gewählt werden.',
   usage_data_agree: 'Ja, übermitteln Sie anonymisierte Nutzungsdaten',

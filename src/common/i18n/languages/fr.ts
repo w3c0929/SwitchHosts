@@ -77,6 +77,8 @@ const lang: LanguageDict = {
   delete: 'Supprimer',
   download: 'Télécharger',
   edit: 'Éditer',
+  expand_all: 'Tout déplier',
+  collapse_all: 'Tout replier',
   export: 'Exporter',
   export_done: "L'export est terminé.",
   fail: 'Échec !',
@@ -253,6 +255,7 @@ const lang: LanguageDict = {
   system_hosts_history_help:
     "Si le nombre total d'enregistrements dépasse cette limite, l'enregistrement le plus ancien sera supprimé.",
   system_hosts_history_limit: "Nombre max. d'enregistrements : ",
+  history_enabled: 'Enregistrer l’historique',
   test: 'Test',
   theme: 'Thème',
   theme_dark: 'Sombre',
@@ -293,6 +296,11 @@ const lang: LanguageDict = {
   update_ready_desc: 'La version {0} a été installée et prendra effet après redémarrage.',
   url_pick_file: 'Parcourir un fichier local',
   url_placeholder: 'http:// ou https:// ou file://',
+  tls_advanced: 'Paramètres de certificat TLS',
+  tls_skip_verify: 'Ignorer la vérification du certificat',
+  tls_skip_verify_desc: 'Réservé aux sources de test à certificat auto-signé. L’activer désactive la vérification : risqué.',
+  tls_custom_ca: 'Certificats CA personnalisés (PEM)',
+  tls_custom_ca_desc: 'Ces certificats seront aussi approuvés pour les requêtes HTTPS de cet élément. Plusieurs sont possibles.',
   url_script_desc:
     'Cette URL pointe vers un script local (.ps1 / .bat / .cmd) : il s\'exécute en mode déclencheur — l\'actualisation exécute automatiquement le script et le résultat s\'affiche dans l\'éditeur de droite. Le contenu n\'entre jamais dans le hosts système. Les fichiers générés par le script sont écrits à côté du script par défaut ; utilisez le « Chemin de sauvegarde local » ci-dessous pour choisir un autre dossier de sortie.',
   usage_data_agree: "Oui, soumettre de manière anonyme mes données d'utilisation",

@@ -9,6 +9,7 @@ import {
   Box,
   Button,
   Center,
+  Checkbox,
   Flex,
   Group,
   Loader,
@@ -264,10 +265,20 @@ const History = () => {
         }
         footer={
           <Flex align="center" gap="12px">
+            <Checkbox
+              checked={configs?.history_enabled !== false}
+              onChange={(e) => {
+                updateConfigs({ history_enabled: e.currentTarget.checked }).catch((err) =>
+                  console.error(err),
+                )
+              }}
+              label={lang.history_enabled}
+            />
             <Box>{lang.system_hosts_history_limit}</Box>
             <Select
               data={historyLimitValues.map((v) => v.toString())}
               value={String(configs?.history_limit ?? '')}
+              disabled={configs?.history_enabled === false}
               onChange={(v) => updateHistoryLimit(parseInt(v || '0'))}
               w={100}
               allowDeselect={false}

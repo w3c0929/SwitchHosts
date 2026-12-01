@@ -204,14 +204,114 @@ async fn api_toggle(
         return "not found.";
     };
     let on = node.get("on").and_then(Value::as_bool).unwrap_or(false);
+    let next = !on;
 
-    // Mirror Electron: broadcast `toggle_item` so the main window's
-    // existing onToggleItem handler runs the full apply pipeline,
-    // including choice_mode / folder cascading semantics from
-    // `setOnStateOfItem`. The envelope is the same `_args` shape every
-    // other Tauri broadcast in this codebase uses.
-    let _ = state.app.emit("toggle_item", json!({ "_args": [id, !on] }));
-    "ok"
+    // 主窗口还在（包括隐藏）时走事件：保留单选/多选与文件夹级联语义。
+    if state
+        .app
+        .get_webview_window(crate::lifecycle::MAIN_WINDOW_LABEL)
+        .is_some()
+    {
+        let _ = state.app.emit("toggle_item", json!({ "_args": [id, next] }));
+        return "ok";
+    }
+
+    // 轻量模式销毁了窗口：后台直接完成切换与应用。
+    match toggle_without_renderer(state.app.clone(), id.clone(), next).await {
+        Ok(()) => "ok",
+        Err(e) => {
+            log::warn!("toggle without renderer failed: {e}");
+            "failed."
+        }
+    }
+}
+
+/// 没有渲染进程时，后台完成一次开关切换：改 manifest → 聚合 → 写系统
+/// hosts → 记录历史。单选/多选级联只在渲染进程路径实现，这里不做。
+async fn toggle_without_renderer(app: AppHandle<Wry>, id: String, on: bool) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        toggle_in_backend(&app, state.inner(), &id, on)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn toggle_in_backend(
+    app: &AppHandle<Wry>,
+    state: &AppState,
+    id: &str,
+    on: bool,
+) -> Result<(), String> {
+    state.require_data_dir_usable().map_err(|e| e.to_string())?;
+
+    let manifest = {
+        let _guard = state.store_lock.lock().expect("store lock poisoned");
+        let mut manifest = Manifest::load(&state.paths).map_err(|e| e.to_string())?;
+        if !set_node_on(&mut manifest.root, id, on) {
+            return Err("not found".to_string());
+        }
+        manifest.save(&state.paths).map_err(|e| e.to_string())?;
+        manifest
+    };
+
+    let (write_mode, remove_duplicate, history_limit, history_enabled) = {
+        let cfg = state.config.lock().expect("config mutex poisoned");
+        (
+            cfg.write_mode.clone(),
+            cfg.remove_duplicate_records,
+            cfg.history_limit as i32,
+            cfg.history_enabled,
+        )
+    };
+
+    let content = crate::hosts_apply::aggregate_selected_content(
+        &manifest.root,
+        &state.paths,
+        remove_duplicate,
+    )
+    .map_err(|e| e.to_string())?;
+    let outcome = crate::hosts_apply::apply_to_system_hosts(&content, &write_mode)
+        .map_err(|e| format!("{e:?}"))?;
+
+    if history_enabled && !outcome.unchanged {
+        let history_path = state.paths.histories_dir.join("system-hosts.json");
+        let now_ms = chrono::Utc::now().timestamp_millis();
+        for content in [outcome.previous_content.clone(), outcome.new_content.clone()] {
+            let item = crate::hosts_apply::ApplyHistoryItem {
+                id: format!("apply_{now_ms}_{}", content.len()),
+                content,
+                add_time_ms: now_ms,
+                label: None,
+            };
+            if let Err(e) = crate::hosts_apply::history::insert(&history_path, item, history_limit)
+            {
+                log::warn!("failed to write history: {e}");
+            }
+        }
+    }
+
+    let _ = app.emit("system_hosts_updated", json!({ "_args": [] }));
+    let _ = crate::tray::refresh_title(app, state);
+    Ok(())
+}
+
+/// 递归把指定节点的 on 设为 `on`；找到返回 true。
+fn set_node_on(nodes: &mut [Value], id: &str, on: bool) -> bool {
+    for node in nodes.iter_mut() {
+        if node.get("id").and_then(Value::as_str) == Some(id) {
+            if let Some(obj) = node.as_object_mut() {
+                obj.insert("on".to_string(), json!(on));
+            }
+            return true;
+        }
+        if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
+            if set_node_on(children, id, on) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// `GET /api/refresh?id=<id>`：立即刷新一个远程方案。

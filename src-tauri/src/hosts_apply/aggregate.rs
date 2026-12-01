@@ -22,6 +22,8 @@
 //! gracefully contribute nothing. The system file itself is the
 //! destination, not a source.
 
+use std::collections::{HashMap, HashSet};
+
 use serde_json::Value;
 
 use crate::storage::{entries, error::StorageError, paths::V5Paths};
@@ -36,8 +38,15 @@ pub fn aggregate_selected_content(
     paths: &V5Paths,
     remove_duplicate_records: bool,
 ) -> Result<String, StorageError> {
-    let mut chunks: Vec<String> = Vec::new();
-    collect_selected(list, paths, &mut chunks)?;
+    let ids = selected_source_ids(list);
+    let mut chunks: Vec<String> = Vec::with_capacity(ids.len());
+    for id in &ids {
+        let content = entries::read_entry(&paths.entries_dir, id)?;
+        // 跳过空内容的 entries，避免 join("\n\n") 产生空行
+        if !content.is_empty() {
+            chunks.push(content);
+        }
+    }
     let mut content = chunks.join("\n\n");
     if remove_duplicate_records {
         content = remove_duplicate_records_pass(&content);
@@ -45,26 +54,72 @@ pub fn aggregate_selected_content(
     Ok(content)
 }
 
-fn collect_selected(
-    nodes: &[Value],
-    paths: &V5Paths,
-    out: &mut Vec<String>,
-) -> Result<(), StorageError> {
-    for node in nodes {
+/// 有序、去重的叶子来源 id。
+///
+/// 组合（group）按 `include` 顺序展开，成员即使自身开关关闭也参与聚合
+/// （这是组合开关的意义）；重复引用与环引用只处理一次。本地自定义的
+/// 排除规则（`as_hosts=false` / 脚本触发 / Markdown）在展开时同样生效。
+fn selected_source_ids(list: &[Value]) -> Vec<String> {
+    let mut flat: Vec<&Value> = Vec::new();
+    flatten_refs(list, &mut flat);
+    let by_id: HashMap<&str, &Value> = flat
+        .iter()
+        .filter_map(|node| node.get("id").and_then(Value::as_str).map(|id| (id, *node)))
+        .collect();
+
+    let mut visited: HashSet<&str> = HashSet::new();
+    let mut ids: Vec<String> = Vec::new();
+    for node in &flat {
         if is_on(node) {
             if let Some(id) = node.get("id").and_then(Value::as_str) {
-                let content = entries::read_entry(&paths.entries_dir, id)?;
-                // 跳过空内容的 entries，避免 join("\n\n") 产生空行
-                if !content.is_empty() {
-                    out.push(content);
+                visit_source(id, &by_id, &mut visited, &mut ids);
+            }
+        }
+    }
+    ids
+}
+
+fn visit_source<'a>(
+    id: &'a str,
+    by_id: &HashMap<&'a str, &'a Value>,
+    visited: &mut HashSet<&'a str>,
+    ids: &mut Vec<String>,
+) {
+    if !visited.insert(id) {
+        return;
+    }
+    let Some(node) = by_id.get(id) else {
+        return;
+    };
+    // 系统 hosts 自身不作为来源。
+    if id == "0" || node.get("is_sys").and_then(Value::as_bool) == Some(true) {
+        return;
+    }
+    match node.get("type").and_then(Value::as_str).unwrap_or("local") {
+        "group" => {
+            if let Some(include) = node.get("include").and_then(Value::as_array) {
+                for child in include.iter().filter_map(Value::as_str) {
+                    visit_source(child, by_id, visited, ids);
                 }
             }
         }
+        "local" | "remote" => {
+            if allowed_into_hosts(node) {
+                ids.push(id.to_string());
+            }
+        }
+        // 文件夹没有自身内容，其子项在扁平列表里单独处理。
+        _ => {}
+    }
+}
+
+fn flatten_refs<'a>(nodes: &'a [Value], out: &mut Vec<&'a Value>) {
+    for node in nodes {
+        out.push(node);
         if let Some(children) = node.get("children").and_then(Value::as_array) {
-            collect_selected(children, paths, out)?;
+            flatten_refs(children, out);
         }
     }
-    Ok(())
 }
 
 /// 标题以 `.md` 结尾（不区分大小写）= Markdown 文档条目。
@@ -73,9 +128,10 @@ fn is_markdown_title(title: &str) -> bool {
     title.trim().to_lowercase().ends_with(".md")
 }
 
-fn is_on(node: &Value) -> bool {
+/// 内容是否允许进入系统 hosts（与开关状态无关）。
+fn allowed_into_hosts(node: &Value) -> bool {
     // 仅抓取/触发（as_hosts === false）的方案内容永远不进入系统 hosts，
-    // 即使开关是开的。
+    // 即使开关是开的，或被组合引用。
     if node.get("as_hosts").and_then(Value::as_bool) == Some(false) {
         return false;
     }
@@ -103,7 +159,11 @@ fn is_on(node: &Value) -> bool {
             return false;
         }
     }
-    node.get("on").and_then(Value::as_bool).unwrap_or(false)
+    true
+}
+
+fn is_on(node: &Value) -> bool {
+    allowed_into_hosts(node) && node.get("on").and_then(Value::as_bool).unwrap_or(false)
 }
 
 // ---- duplicate-record removal ---------------------------------------------
@@ -298,6 +358,86 @@ mod tests {
 
         let content = aggregate_selected_content(&list, &paths, false).unwrap();
         assert!(!content.contains("# Notes"));
+        std::fs::remove_dir_all(&paths.root).ok();
+    }
+
+    #[test]
+    fn groups_apply_included_members_in_reference_order() {
+        let paths = temp_paths("group-order");
+        entries::write_entry(&paths.entries_dir, "a", "127.0.0.1 a.test\n").unwrap();
+        entries::write_entry(&paths.entries_dir, "b", "127.0.0.1 b.test\n").unwrap();
+
+        // 成员自身开关关闭，组合开关打开 → 两个成员都生效、按 include 顺序。
+        let list = json!([
+            {
+                "id": "g", "type": "group", "on": true,
+                "include": ["b", "a"],
+            },
+            { "id": "a", "type": "local", "on": false },
+            { "id": "b", "type": "local", "on": false },
+        ])
+        .as_array()
+        .cloned()
+        .unwrap();
+
+        let content = aggregate_selected_content(&list, &paths, false).unwrap();
+        // entries 文件自带结尾换行，join 后行间是 \n\n\n；只校验顺序与内容。
+        assert!(content.contains("127.0.0.1 b.test"));
+        assert!(content.contains("127.0.0.1 a.test"));
+        assert!(content.find("b.test") < content.find("a.test"));
+        std::fs::remove_dir_all(&paths.root).ok();
+    }
+
+    #[test]
+    fn groups_break_cycles_and_dedupe_shared_members() {
+        let paths = temp_paths("group-cycle");
+        entries::write_entry(&paths.entries_dir, "a", "127.0.0.1 a.test\n").unwrap();
+
+        // g1 引用 g2，g2 又引用 g1；a 同时被 g1 直接引用并自身开启。
+        let list = json!([
+            { "id": "g1", "type": "group", "on": true, "include": ["g2", "a"] },
+            { "id": "g2", "type": "group", "on": false, "include": ["g1", "a"] },
+            { "id": "a", "type": "local", "on": true },
+        ])
+        .as_array()
+        .cloned()
+        .unwrap();
+
+        let content = aggregate_selected_content(&list, &paths, false).unwrap();
+        // 环引用不会死循环；共享成员只出现一次。
+        assert_eq!(content.matches("127.0.0.1 a.test").count(), 1);
+        std::fs::remove_dir_all(&paths.root).ok();
+    }
+
+    #[test]
+    fn groups_skip_members_excluded_from_hosts() {
+        let paths = temp_paths("group-excluded");
+        entries::write_entry(&paths.entries_dir, "fetch", "{\"code\":200}\n").unwrap();
+        entries::write_entry(&paths.entries_dir, "script", "run output\n").unwrap();
+        entries::write_entry(&paths.entries_dir, "doc", "# Readme\n").unwrap();
+        entries::write_entry(&paths.entries_dir, "ok", "127.0.0.1 ok.test\n").unwrap();
+
+        let list = json!([
+            {
+                "id": "g", "type": "group", "on": true,
+                "include": ["fetch", "script", "doc", "ok", "missing"],
+            },
+            { "id": "fetch", "type": "remote", "on": true, "as_hosts": false,
+              "url": "https://example.test/x" },
+            { "id": "script", "type": "remote", "on": true,
+              "url": "file:///C:/x/run.ps1" },
+            { "id": "doc", "type": "local", "on": true, "title": "readme.md" },
+            { "id": "ok", "type": "local", "on": false },
+        ])
+        .as_array()
+        .cloned()
+        .unwrap();
+
+        let content = aggregate_selected_content(&list, &paths, false).unwrap();
+        assert!(content.contains("127.0.0.1 ok.test"));
+        assert!(!content.contains("code"));
+        assert!(!content.contains("run output"));
+        assert!(!content.contains("# Readme"));
         std::fs::remove_dir_all(&paths.root).ok();
     }
 
