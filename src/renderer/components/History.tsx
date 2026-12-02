@@ -255,7 +255,7 @@ const History = () => {
       <SideDrawer
         opened={isOpen}
         onClose={onClose}
-        size="lg"
+        size="min(760px, 100vw)"
         scrollable={false}
         title={
           <Group gap="8px">
@@ -264,53 +264,67 @@ const History = () => {
           </Group>
         }
         footer={
-          <Flex align="center" gap="12px">
-            <Checkbox
-              checked={configs?.history_enabled !== false}
-              onChange={(e) => {
-                updateConfigs({ history_enabled: e.currentTarget.checked }).catch((err) =>
-                  console.error(err),
-                )
-              }}
-              label={lang.history_enabled}
-            />
-            <Box>{lang.system_hosts_history_limit}</Box>
-            <Select
-              data={historyLimitValues.map((v) => v.toString())}
-              value={String(configs?.history_limit ?? '')}
-              disabled={configs?.history_enabled === false}
-              onChange={(v) => updateHistoryLimit(parseInt(v || '0'))}
-              w={100}
-              allowDeselect={false}
-            />
-            <Tooltip label={lang.system_hosts_history_help}>
-              <Box style={{ display: 'flex' }}>
-                <IconHelpCircle size={16} />
-              </Box>
-            </Tooltip>
+          <Flex align="center" gap="8px">
+            <Flex align="center" gap="8px" style={{ minWidth: 0 }}>
+              <Checkbox
+                checked={configs?.history_enabled !== false}
+                onChange={(e) => {
+                  updateConfigs({ history_enabled: e.currentTarget.checked }).catch((err) =>
+                    console.error(err),
+                  )
+                }}
+                label={lang.history_enabled}
+                styles={{ label: { whiteSpace: 'nowrap' } }}
+              />
+              <Box style={{ whiteSpace: 'nowrap' }}>{lang.system_hosts_history_limit}</Box>
+              <Select
+                data={historyLimitValues.map((v) => v.toString())}
+                value={String(configs?.history_limit ?? '')}
+                disabled={configs?.history_enabled === false}
+                onChange={(v) => updateHistoryLimit(parseInt(v || '0'))}
+                w={80}
+                allowDeselect={false}
+              />
+              <Tooltip label={lang.system_hosts_history_help}>
+                <Box style={{ display: 'flex' }}>
+                  <IconHelpCircle size={16} />
+                </Box>
+              </Tooltip>
+            </Flex>
             <Box style={{ flex: 1 }} />
-            <Button
-              variant="outline"
-              disabled={list.length === 0}
-              onClick={() => setClearConfirmOpen(true)}
-              leftSection={<IconTrash size={16} />}
-            >
-              {lang.clear_history}
-            </Button>
-            <Button
-              variant="outline"
-              disabled={selectedIds.length === 0}
-              onClick={() => {
-                const targets = list.filter((i) => selectedIds.includes(i.id))
-                setDeleteTargets(targets)
-              }}
-              leftSection={<IconX size={16} />}
-            >
-              {selectedIds.length > 1 ? `${lang.delete} (${selectedIds.length})` : lang.delete}
-            </Button>
-            <Button onClick={onClose} variant="outline">
-              {lang.close}
-            </Button>
+            <Flex align="center" gap="8px" style={{ flexShrink: 0 }}>
+              <Button
+                variant="outline"
+                disabled={list.length === 0}
+                onClick={() => setClearConfirmOpen(true)}
+                size="xs"
+                leftSection={<IconTrash size={16} />}
+                style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+              >
+                {lang.clear_history}
+              </Button>
+              <Button
+                variant="outline"
+                disabled={selectedIds.length === 0}
+                onClick={() => {
+                  const targets = list.filter((i) => selectedIds.includes(i.id))
+                  setDeleteTargets(targets)
+                }}
+                size="xs"
+                leftSection={<IconX size={16} />}
+                style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+              >
+                {selectedIds.length > 1 ? `${lang.delete} (${selectedIds.length})` : lang.delete}
+              </Button>
+              <Button
+                onClick={onClose}
+                variant="outline"
+                size="xs"
+                style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+              >
+                {lang.close}
+              </Button>
+            </Flex>
           </Flex>
         }
       >

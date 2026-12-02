@@ -204,12 +204,11 @@ const hostsTheme = EditorView.theme({
     position: 'relative',
     boxSizing: 'border-box',
     display: 'flex',
-    flexWrap: 'nowrap',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: '5px',
     width: '100%',
-    // 固定高度，与页面查找条一致（内容行 26 + 上下 padding 16 + 边框 2）。
-    height: '44px',
+    minHeight: '44px',
     padding: '8px 34px 8px 10px',
     backgroundColor: 'var(--swh-editor-bg-color)',
     color: 'var(--swh-editor-text-color)',
@@ -232,7 +231,8 @@ const hostsTheme = EditorView.theme({
     position: 'relative',
     display: 'flex',
     // 固定宽度与高度，和页面查找条完全一致。
-    flex: '0 0 200px',
+    flex: '1 1 180px',
+    minWidth: '120px',
     height: '26px',
   },
   '.cm-panel.cm-search input.cm-textfield': {
@@ -282,10 +282,18 @@ const hostsTheme = EditorView.theme({
     borderRadius: '8px',
     boxShadow: '0 8px 24px rgba(0, 0, 0, 0.16)',
   },
+  '.cm-search-history-row': {
+    display: 'flex',
+    alignItems: 'center',
+    borderRadius: '6px',
+  },
+  '.cm-search-history-row:hover': {
+    backgroundColor: 'var(--swh-border-color-0)',
+  },
   '.cm-search-history-item': {
-    display: 'block',
+    flex: '1 1 auto',
+    minWidth: '0',
     boxSizing: 'border-box',
-    width: '100%',
     padding: '5px 8px',
     overflow: 'hidden',
     backgroundColor: 'transparent',
@@ -302,6 +310,24 @@ const hostsTheme = EditorView.theme({
   },
   '.cm-search-history-item:hover': {
     color: 'var(--swh-primary-color)',
+  },
+  '.cm-search-history-delete': {
+    flexShrink: '0',
+    width: '20px',
+    height: '20px',
+    marginRight: '2px',
+    padding: '0',
+    backgroundColor: 'transparent',
+    color: 'var(--swh-font-color-weak)',
+    border: 'none',
+    borderRadius: '4px',
+    cursor: 'pointer',
+    fontFamily: 'inherit',
+    fontSize: '13px',
+    lineHeight: '20px',
+  },
+  '.cm-search-history-delete:hover': {
+    color: 'var(--swh-editor-text-color)',
     backgroundColor: 'var(--swh-border-color-0)',
   },
   '.cm-panel.cm-search button.cm-button': {

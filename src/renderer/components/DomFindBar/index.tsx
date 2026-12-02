@@ -3,7 +3,7 @@ import useI18n from '@renderer/models/useI18n'
 import { searchPhrasesForLocale } from '@renderer/components/Editor/hosts_cm'
 import { buildMatcher, type FindOptions } from '@renderer/utils/findMatcher'
 import { getFindSession, setFindSession } from '@renderer/utils/findSession'
-import { loadFindHistory, pushFindHistory } from '@renderer/utils/searchHistory'
+import { loadFindHistory, pushFindHistory, removeFindHistory } from '@renderer/utils/searchHistory'
 import styles from './index.module.scss'
 
 interface Props {
@@ -293,20 +293,30 @@ const DomFindBar = ({ open, onClose, revision }: Props) => {
         {historyOpen && historyItems.length > 0 ? (
           <div className={styles.history} data-swh-find-ignore>
             {historyItems.map((item) => (
-              <button
-                key={item}
-                type="button"
-                className={styles.historyItem}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => {
-                  setQuery(item)
-                  setFindSession({ query: item })
-                  setHistoryOpen(false)
-                  inputRef.current?.focus()
-                }}
-              >
-                {item}
-              </button>
+              <div key={item} className={styles.historyRow}>
+                <button
+                  type="button"
+                  className={styles.historyItem}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    setQuery(item)
+                    setFindSession({ query: item })
+                    setHistoryOpen(false)
+                    inputRef.current?.focus()
+                  }}
+                >
+                  {item}
+                </button>
+                <button
+                  type="button"
+                  className={styles.historyDelete}
+                  aria-label={`${t('close')} ${item}`}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => setHistory(removeFindHistory(item))}
+                >
+                  ×
+                </button>
+              </div>
             ))}
           </div>
         ) : null}

@@ -27,3 +27,14 @@ export function pushFindHistory(query: string): string[] {
   }
   return next
 }
+
+/// 删除一条历史记录，返回更新后的列表。
+export function removeFindHistory(query: string): string[] {
+  const next = loadFindHistory().filter((item) => item !== query)
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
+  } catch {
+    // 同上：忽略存储失败。
+  }
+  return next
+}

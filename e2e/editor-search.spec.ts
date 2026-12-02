@@ -120,6 +120,12 @@ test.describe('editor search', () => {
     await history.getByText('dev.local').click()
     await expect(input).toHaveValue('dev.local')
     await expect(panel.locator('.cm-search-count')).toHaveText('1/2')
+
+    // Each history row has a delete button; removing the only entry hides the list.
+    await input.click()
+    await expect(history).toBeVisible()
+    await history.locator('.cm-search-history-delete').first().click()
+    await expect(history).not.toBeVisible()
   })
 
   test('Ctrl+F works on read-only entries without focusing the editor', async ({ page }) => {

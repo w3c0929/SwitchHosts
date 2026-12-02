@@ -1,6 +1,6 @@
 import { EditorView } from '@codemirror/view'
 import { setFindSession } from '@renderer/utils/findSession'
-import { loadFindHistory, pushFindHistory } from '@renderer/utils/searchHistory'
+import { loadFindHistory, pushFindHistory, removeFindHistory } from '@renderer/utils/searchHistory'
 
 interface PanelBinding {
   panel: HTMLElement
@@ -35,6 +35,9 @@ export function attachFindHistory(view: EditorView): () => void {
 
     binding.dropdown.replaceChildren(
       ...history.map((item) => {
+        const row = document.createElement('div')
+        row.className = 'cm-search-history-row'
+
         const button = document.createElement('button')
         button.type = 'button'
         button.className = 'cm-search-history-item'
@@ -50,7 +53,20 @@ export function attachFindHistory(view: EditorView): () => void {
           binding.input.focus()
           hide()
         })
-        return button
+
+        const remove = document.createElement('button')
+        remove.type = 'button'
+        remove.className = 'cm-search-history-delete'
+        remove.textContent = '×'
+        remove.setAttribute('aria-label', `delete ${item}`)
+        remove.addEventListener('mousedown', (event) => event.preventDefault())
+        remove.addEventListener('click', () => {
+          removeFindHistory(item)
+          if (binding) show(false)
+        })
+
+        row.append(button, remove)
+        return row
       }),
     )
     binding.dropdown.style.display = 'block'
