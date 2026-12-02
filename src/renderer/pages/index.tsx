@@ -1,5 +1,7 @@
+import { closeSearchPanel, openSearchPanel } from '@codemirror/search'
 import events from '@common/events'
 import About from '@renderer/components/About'
+import DomFindBar from '@renderer/components/DomFindBar'
 import EditHostsInfo from '@renderer/components/EditHostsInfo'
 import History from '@renderer/components/History'
 import LeftPanel from '@renderer/components/LeftPanel'
@@ -13,6 +15,7 @@ import RightPanel from '@renderer/components/RightPanel'
 import SetWriteMode from '@renderer/components/SetWriteMode'
 import UpdateDialog from '@renderer/components/UpdateDialog'
 import { actions, agent } from '@renderer/core/agent'
+import { getAllFindViews, getActiveFindView } from '@renderer/core/editorFindRegistry'
 import { showErrorNotification } from '@renderer/core/notify'
 import useOnBroadcast from '@renderer/core/useOnBroadcast'
 import useConfigs from '@renderer/models/useConfigs'
@@ -38,7 +41,7 @@ const MainPage = () => {
   const [defaultDataDir, setDefaultDataDir] = useState('')
   const mainWindowReadySentRef = useRef(false)
   const { setLocale, i18n, lang } = useI18n()
-  const { loadHostsData } = useHostsData()
+  const { loadHostsData, currentHosts } = useHostsData()
   const { configs, loadConfigs, updateConfigs } = useConfigs()
   const [leftWidth, setLeftWidth] = useState(0)
   const [rightWidth, setRightWidth] = useState(240)
@@ -46,6 +49,7 @@ const MainPage = () => {
   const [rightShow, setRightShow] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [useSystemWindowFrame, setSystemFrame] = useState(false)
+  const [domFindOpen, setDomFindOpen] = useState(false)
   const resolvedTheme = useResolvedTheme(configs?.theme)
   const init = async () => {
     // v5: migration is handled automatically by the Rust backend on startup.
@@ -113,6 +117,40 @@ const MainPage = () => {
       Promise.resolve(agent.broadcast(events.main_window_ready)).catch((e) => console.error(e))
     }, 0)
   }, [configs, loading])
+
+  // Ctrl/Cmd+F：有可见编辑器时用编辑器搜索面板（搜索全文、支持替换）；
+  // 没有编辑器时（Markdown 预览、历史列表等）打开页面级查找条。
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const isMod = agent.platform === 'darwin' ? e.metaKey : e.ctrlKey
+      if (!isMod || e.altKey || e.shiftKey) return
+      if (e.key.toLowerCase() !== 'f') return
+
+      const view = getActiveFindView()
+      e.preventDefault()
+      e.stopPropagation()
+
+      // 两种查找面板互斥：打开编辑器面板时关掉页面查找条，反之亦然。
+      if (view) {
+        setDomFindOpen(false)
+        openSearchPanel(view)
+      } else {
+        for (const editorView of getAllFindViews()) {
+          closeSearchPanel(editorView)
+        }
+        setDomFindOpen(true)
+      }
+    }
+
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [])
+
+  // 切换条目（列表内容变化）时关闭页面查找条：旧高亮指向已卸载的 DOM。
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 条目切换是外部状态变化，需要重置本地查找 UI
+    setDomFindOpen(false)
+  }, [currentHosts?.id])
 
   useOnBroadcast(events.toggle_left_panel, (show: boolean) => {
     setLeftShow(show)
@@ -251,6 +289,7 @@ const MainPage = () => {
       <History />
       <UpdateDialog />
       <About />
+      <DomFindBar open={domFindOpen} onClose={() => setDomFindOpen(false)} />
     </div>
   )
 

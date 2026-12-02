@@ -162,8 +162,10 @@ fn build_edit_menu<R: Runtime>(
     let comment = MenuItemBuilder::with_id(MENU_ID_COMMENT, labels.comment_uncomment)
         .accelerator("CmdOrCtrl+/")
         .build(app)?;
+    // Ctrl+F 留给编辑器内的查找面板（全文搜索，不依赖 DOM 渲染）；
+    // 全局查找窗口改用 Ctrl+Shift+F。
     let find = MenuItemBuilder::with_id(MENU_ID_FIND, labels.find)
-        .accelerator("CmdOrCtrl+F")
+        .accelerator("CmdOrCtrl+Shift+F")
         .build(app)?;
     let undo = PredefinedMenuItem::undo(app, Some(labels.undo))?;
     let redo = PredefinedMenuItem::redo(app, Some(labels.redo))?;

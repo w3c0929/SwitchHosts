@@ -1,7 +1,7 @@
 {
   "private": true,
   "name": "switchhosts",
-  "version": "5.1.8",
+  "version": "5.1.9",
   "description": "Switch hosts quickly!",
   "homepage": "https://switchhosts.vercel.app",
   "license": "Apache-2.0",
@@ -31,6 +31,7 @@
   "dependencies": {
     "@codemirror/commands": "^6.10.3",
     "@codemirror/lang-markdown": "^6.5.2",
+    "@codemirror/search": "^6.7.3",
     "@codemirror/state": "^6.6.0",
     "@codemirror/view": "^6.43.1",
     "dayjs": "1.11.21",

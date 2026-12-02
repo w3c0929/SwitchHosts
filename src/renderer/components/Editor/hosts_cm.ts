@@ -28,10 +28,62 @@ import {
 } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { markdown } from '@codemirror/lang-markdown'
+import { search, searchKeymap } from '@codemirror/search'
 import { isHostsCommentLine, isValidHostsLine } from './hosts_highlight'
 import { commentLinks } from './hosts_links'
 
 const IP_RE = /^(\s*)([\w.:%]+)/
+
+// CodeMirror 搜索面板的短语（面板内部的按钮/复选框/占位符文案）。
+// 目前仅提供中文；其它语言回退到 CodeMirror 默认的英文文案。
+const SEARCH_PHRASES_ZH: Record<string, string> = {
+  Find: '查找',
+  Replace: '替换',
+  next: '下一个',
+  previous: '上一个',
+  all: '全部',
+  'match case': '区分大小写',
+  regexp: '正则',
+  'by word': '全词',
+  replace: '替换',
+  'replace all': '全部替换',
+  close: '关闭',
+  'Go to line': '跳转到行',
+  go: '跳转',
+  'current match': '当前匹配',
+  'on line': '位于行',
+  'replaced match on line $': '已替换第 $ 行的匹配',
+  'replaced $ matches': '已替换 $ 处匹配',
+}
+
+const SEARCH_PHRASES_ZH_HANT: Record<string, string> = {
+  Find: '尋找',
+  Replace: '取代',
+  next: '下一個',
+  previous: '上一個',
+  all: '全部',
+  'match case': '區分大小寫',
+  regexp: '正規表示式',
+  'by word': '全字比對',
+  replace: '取代',
+  'replace all': '全部取代',
+  close: '關閉',
+  'Go to line': '跳至行',
+  go: '跳至',
+  'current match': '目前符合',
+  'on line': '位於行',
+  'replaced match on line $': '已取代第 $ 行的符合',
+  'replaced $ matches': '已取代 $ 處符合',
+}
+
+export function searchPhrasesForLocale(
+  locale?: string,
+): Record<string, string> | undefined {
+  if (!locale) return undefined
+  if (locale === 'zh' || locale === 'cn' || locale === 'zh-CN') return SEARCH_PHRASES_ZH
+  if (locale === 'zh_hant' || locale === 'zh-TW') return SEARCH_PHRASES_ZH_HANT
+  return undefined
+}
 
 const commentLineDeco = Decoration.line({ class: 'hl-comment' })
 const errorLineDeco = Decoration.line({ class: 'hl-error' })
@@ -130,6 +182,119 @@ const hostsTheme = EditorView.theme({
     backgroundColor: 'var(--swh-tree-selected-bg)',
     opacity: '0.35',
   },
+  // 内置搜索面板（Ctrl+F）：浮动卡片，配色/圆角/阴影沿用应用风格。
+  // 面板基于文档内容搜索，不依赖 CodeMirror 的视口虚拟化，
+  // 因此不会出现 WebView2 原生查找「滚到哪才搜到哪」的问题。
+  '.cm-panels': {
+    position: 'absolute',
+    top: '10px',
+    right: '10px',
+    left: 'auto',
+    width: '660px',
+    maxWidth: 'calc(100% - 24px)',
+    zIndex: '40',
+    backgroundColor: 'transparent',
+    color: 'var(--swh-editor-text-color)',
+  },
+  '.cm-panels-top': {
+    borderBottom: 'none',
+  },
+  '.cm-panel.cm-search': {
+    position: 'relative',
+    boxSizing: 'border-box',
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: '5px',
+    width: '100%',
+    padding: '8px 34px 8px 10px',
+    backgroundColor: 'var(--swh-editor-bg-color)',
+    color: 'var(--swh-editor-text-color)',
+    border: '1px solid var(--swh-border-color-0)',
+    borderRadius: '8px',
+    boxShadow: '0 10px 28px rgba(0, 0, 0, 0.18)',
+    // 面板在 .cm-editor 内，默认继承等宽字体，中文会回退得很难看；
+    // 改用应用 UI 的无衬线字体。
+    fontFamily:
+      'var(--mantine-font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif)',
+    fontSize: '12px',
+  },
+  // 面板用 flex 自动换行，隐藏 CodeMirror 自带的 <br> 分隔。
+  '.cm-panel.cm-search br': {
+    display: 'none',
+  },
+  '.cm-panel.cm-search input.cm-textfield': {
+    flex: '1 1 150px',
+    width: 'auto',
+    minWidth: '120px',
+    height: '26px',
+    padding: '0 8px',
+    backgroundColor: 'var(--swh-editor-bg-color)',
+    color: 'var(--swh-editor-text-color)',
+    border: '1px solid var(--swh-border-color-0)',
+    borderRadius: '6px',
+    outline: 'none',
+    fontFamily: 'inherit',
+    fontSize: 'inherit',
+  },
+  '.cm-panel.cm-search input.cm-textfield:focus': {
+    borderColor: 'var(--swh-primary-color)',
+  },
+  '.cm-panel.cm-search button.cm-button': {
+    height: '26px',
+    padding: '0 10px',
+    backgroundColor: 'transparent',
+    backgroundImage: 'none',
+    color: 'var(--swh-editor-text-color)',
+    border: '1px solid var(--swh-border-color-0)',
+    borderRadius: '6px',
+    cursor: 'pointer',
+    fontFamily: 'inherit',
+    fontSize: 'inherit',
+  },
+  '.cm-panel.cm-search button.cm-button:hover': {
+    color: 'var(--swh-primary-color)',
+    borderColor: 'var(--swh-primary-color)',
+  },
+  '.cm-panel.cm-search label': {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '4px',
+    color: 'var(--swh-font-color-weak)',
+    fontSize: '12px',
+    whiteSpace: 'nowrap',
+  },
+  '.cm-panel.cm-search label input': {
+    accentColor: 'var(--swh-primary-color)',
+  },
+  '.cm-panel.cm-search [name=close]': {
+    position: 'absolute',
+    top: '4px',
+    right: '6px',
+    width: '24px',
+    height: '24px',
+    padding: '0',
+    fontFamily: 'inherit',
+    fontSize: '16px',
+    lineHeight: '22px',
+    color: 'var(--swh-font-color-weak)',
+    backgroundColor: 'transparent',
+    border: 'none',
+    borderRadius: '6px',
+    cursor: 'pointer',
+  },
+  '.cm-panel.cm-search [name=close]:hover': {
+    color: 'var(--swh-editor-text-color)',
+    backgroundColor: 'var(--swh-border-color-0)',
+  },
+  // 搜索命中高亮：与编辑器选区色区分开。
+  '.cm-searchMatch': {
+    backgroundColor: 'rgba(255, 196, 0, 0.35)',
+    outline: '1px solid rgba(255, 196, 0, 0.6)',
+  },
+  '.cm-searchMatch.cm-searchMatch-selected': {
+    backgroundColor: 'rgba(255, 140, 0, 0.55)',
+  },
 })
 
 export interface BuildExtensionsOptions {
@@ -144,11 +309,15 @@ export interface BuildExtensionsOptions {
   isMac?: boolean
   /** Markdown 源码模式：启用 Markdown 语法高亮，关闭 hosts 专用高亮与行号点击注释。 */
   markdown?: boolean
+  /** 界面语言：搜索面板等 CodeMirror 内置文案跟随界面语言。 */
+  locale?: string
 }
 
 export interface BuiltExtensions {
   extensions: Extension[]
   readOnlyCompartment: Compartment
+  /** 语言切换时用它 reconfigure 搜索面板文案，无需重建编辑器。 */
+  phrasesCompartment: Compartment
 }
 
 export function buildExtensions({
@@ -159,8 +328,11 @@ export function buildExtensions({
   onSelectionChange,
   isMac = false,
   markdown: isMarkdown = false,
+  locale,
 }: BuildExtensionsOptions): BuiltExtensions {
   const readOnlyCompartment = new Compartment()
+  const phrasesCompartment = new Compartment()
+  const phrases = searchPhrasesForLocale(locale)
 
   const gutter = isMarkdown
     ? lineNumbers()
@@ -181,7 +353,10 @@ export function buildExtensions({
     // 多选区是列选择的前提：不开启时 dispatch 会把多 range 折叠成一个。
     EditorState.allowMultipleSelections.of(true),
     gutter,
-    keymap.of([...defaultKeymap, ...historyKeymap]),
+    // 搜索键位放在前面：Mod-f 打开 CodeMirror 面板（基于文档而非 DOM），
+    // 避免 WebView2 原生查找只搜到已渲染行的问题。
+    keymap.of([...searchKeymap, ...defaultKeymap, ...historyKeymap]),
+    search({ top: true }),
     // Alt + 拖动 = 矩形（列）选择，多行同列可一次编辑；平时不改变行为。
     // drawSelection 负责绘制选区：多选区（列选择）只能由它渲染。
     rectangularSelection(),
@@ -200,9 +375,10 @@ export function buildExtensions({
       }
     }),
     readOnlyCompartment.of(readOnlyExtensions(initialReadOnly)),
+    phrasesCompartment.of(phrases ? EditorState.phrases.of(phrases) : []),
   ]
 
-  return { extensions, readOnlyCompartment }
+  return { extensions, readOnlyCompartment, phrasesCompartment }
 }
 
 export function readOnlyExtensions(readOnly: boolean): Extension {

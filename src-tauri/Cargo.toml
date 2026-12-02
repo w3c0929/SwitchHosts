@@ -1,6 +1,6 @@
 [package]
 name = "switchhosts"
-version = "5.1.8"
+version = "5.1.9"
 description = "A GUI tool for managing your hosts file."
 authors = ["oldj"]
 edition = "2021"
@@ -72,6 +72,9 @@ windows-sys = { version = "0.60", features = [
     "Win32_System_Com",
     "Win32_System_SystemInformation",
 ] }
+# 关闭 WebView2 浏览器加速键（Ctrl+F 等），让编辑器自己处理查找。
+webview2-com = "0.38"
+windows-core = "0.61"
 
 [profile.release]
 panic = "abort"

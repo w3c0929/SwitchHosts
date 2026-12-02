@@ -10,6 +10,7 @@ import { normalizeLineEndings } from '@common/newlines'
 import { IFindShowSourceParam } from '@common/types'
 import StatusBar from '@renderer/components/StatusBar'
 import { actions, agent } from '@renderer/core/agent'
+import { registerFindView } from '@renderer/core/editorFindRegistry'
 import { showErrorNotification } from '@renderer/core/notify'
 import useOnBroadcast from '@renderer/core/useOnBroadcast'
 import useConfigs from '@renderer/models/useConfigs'
@@ -25,6 +26,7 @@ import {
   buildExtensions,
   type BuiltExtensions,
   readOnlyExtensions,
+  searchPhrasesForLocale,
 } from './hosts_cm'
 import { toggleCommentByLine, toggleCommentBySelection } from './hosts_highlight'
 import styles from './HostsEditor.module.scss'
@@ -36,7 +38,7 @@ import { mdOutlineShowAtom } from '@renderer/stores/ui'
 const HostsEditor = () => {
   const { currentHosts, isReadOnly } = useHostsData()
   const { configs } = useConfigs()
-  const { lang } = useI18n()
+  const { lang, locale } = useI18n()
   const hostsId = currentHosts?.id || '0'
   const readOnly = isReadOnly(currentHosts)
   // 控制右侧编辑器是否显示内容（默认开；用户可在编辑表单中关闭）
@@ -76,6 +78,8 @@ const HostsEditor = () => {
   const refMount = useRef<HTMLDivElement>(null)
   const refView = useRef<EditorView | null>(null)
   const refBuilt = useRef<BuiltExtensions | null>(null)
+  // 注销全局 Ctrl+F 查找注册（见 editorFindRegistry）。
+  const refFindDispose = useRef<(() => void) | null>(null)
   const refMeasureFrame = useRef<number | null>(null)
   // 同步滚动状态：镜像配置供稳定的事件回调读取；lock 防止两侧互相触发。
   const refSplitActive = useRef(false)
@@ -85,6 +89,7 @@ const HostsEditor = () => {
   // Refs mirror React state so that callbacks captured by EditorView extensions
   // (which are created once on mount) can always read the latest values.
   const refHostsId = useRef(hostsId)
+  const refLocale = useRef(locale)
   const refReadOnly = useRef(readOnly)
   const refShowContent = useRef(showContent)
   const refIsMd = useRef(isMd)
@@ -336,6 +341,21 @@ const HostsEditor = () => {
     actions.openUrl(url).catch((e) => console.error(e))
   }
 
+  // 语言切换：只更新搜索面板文案，不重建编辑器（保留 undo 历史）。
+  useEffect(() => {
+    refLocale.current = locale
+    const built = refBuilt.current
+    const view = refView.current
+    if (!built || !view) return
+
+    const phrases = searchPhrasesForLocale(locale)
+    view.dispatch({
+      effects: built.phrasesCompartment.reconfigure(
+        phrases ? EditorState.phrases.of(phrases) : [],
+      ),
+    })
+  }, [locale])
+
   const rebuildExtensions = () =>
     buildExtensions({
       initialReadOnly: refReadOnly.current,
@@ -345,6 +365,7 @@ const HostsEditor = () => {
       onSelectionChange: setCursorLine,
       isMac: agent.platform === 'darwin',
       markdown: refIsMd.current,
+      locale: refLocale.current,
     })
 
   const refreshEditorLayout = (view: EditorView) => {
@@ -365,6 +386,7 @@ const HostsEditor = () => {
     if (!mount) return null
 
     refView.current?.destroy()
+    refFindDispose.current?.()
     mount.replaceChildren()
 
     const built = rebuildExtensions()
@@ -377,6 +399,7 @@ const HostsEditor = () => {
     view.scrollDOM.addEventListener('scroll', onEditorScroll)
 
     refBuilt.current = built
+    refFindDispose.current = registerFindView(view)
     refView.current = view
     return view
   }
@@ -439,6 +462,8 @@ const HostsEditor = () => {
     createEditorView('')
 
     return () => {
+      refFindDispose.current?.()
+      refFindDispose.current = null
       refView.current?.destroy()
       refView.current = null
       refBuilt.current = null

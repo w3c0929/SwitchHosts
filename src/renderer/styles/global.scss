@@ -58,3 +58,13 @@ body.tray-page,
 body.tray-page #root {
   background: transparent;
 }
+
+// 页面级查找（DomFindBar）的匹配高亮：CSS Custom Highlight API。
+::highlight(swh-find-all) {
+  background-color: rgba(255, 196, 0, 0.35);
+}
+
+::highlight(swh-find-current) {
+  background-color: rgba(255, 140, 0, 0.65);
+  color: inherit;
+}

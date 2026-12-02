@@ -571,7 +571,44 @@ pub fn create_main_window<R: Runtime>(
         }
     }
 
+    #[cfg(target_os = "windows")]
+    disable_browser_accelerator_keys(&window);
+
     Ok(window)
+}
+
+/// Turn off WebView2's browser accelerator keys on the main window.
+///
+/// WebView2's built-in find bar (Ctrl+F) only searches text that is
+/// currently rendered in the DOM. The CodeMirror editor virtualizes
+/// long documents (only the viewport is in the DOM), so matches outside
+/// the visible range are silently missed — the reported "search finds
+/// nothing until I scroll to that area" behavior.
+///
+/// With the browser accelerators disabled, Ctrl+F reaches the page and
+/// the editor's own search panel (which scans the full document state)
+/// opens instead. Clipboard shortcuts are unaffected by this setting.
+#[cfg(target_os = "windows")]
+fn disable_browser_accelerator_keys<R: Runtime>(window: &WebviewWindow<R>) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings3;
+    use windows_core::Interface;
+
+    let result = window.with_webview(|webview| unsafe {
+        let Ok(core) = webview.controller().CoreWebView2() else {
+            return;
+        };
+        let Ok(settings) = core.Settings() else {
+            return;
+        };
+        let Ok(settings3) = settings.cast::<ICoreWebView2Settings3>() else {
+            return;
+        };
+        let _ = settings3.SetAreBrowserAcceleratorKeysEnabled(false);
+    });
+
+    if let Err(e) = result {
+        log::warn!("failed to disable WebView2 browser accelerator keys: {e}");
+    }
 }
 
 /// Apply restored geometry while the main window is still hidden.
