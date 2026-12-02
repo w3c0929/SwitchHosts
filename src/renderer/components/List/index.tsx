@@ -15,8 +15,10 @@ import useOnBroadcast from '@renderer/core/useOnBroadcast'
 import useConfigs from '@renderer/models/useConfigs'
 import useHostsData from '@renderer/models/useHostsData'
 import useI18n from '@renderer/models/useI18n'
+import { listSearchAtom } from '@renderer/stores/ui'
 import clsx from 'clsx'
-import { useEffect, useRef, useState } from 'react'
+import { useAtom } from 'jotai'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { BiChevronRight } from 'react-icons/bi'
 import styles from './index.module.scss'
 import ListItem from './ListItem'
@@ -35,6 +37,29 @@ const List = (props: Props) => {
     isTray ? [] : [currentHosts?.id || '0'],
   )
   const [showList, setShowList] = useState<IHostsListObject[]>([])
+  const [listSearch] = useAtom(listSearchAtom)
+  const searchKeyword = isTray ? '' : listSearch.trim().toLowerCase()
+  // 按名称过滤列表：保留标题匹配的节点；文件夹只要有匹配的后代就保留并展开。
+  const visibleList = useMemo(() => {
+    if (!searchKeyword) return showList
+
+    const walk = (items: IHostsListObject[]): IHostsListObject[] => {
+      const out: IHostsListObject[] = []
+      for (const item of items) {
+        const title = String(item.title ?? '').toLowerCase()
+        const children = item.children ? walk(item.children) : undefined
+        if (title.includes(searchKeyword) || (children && children.length > 0)) {
+          out.push({
+            ...item,
+            ...(children ? { children, is_collapsed: false } : {}),
+          })
+        }
+      }
+      return out
+    }
+
+    return walk(showList)
+  }, [showList, searchKeyword])
   const remoteContentApplyRef = useRef({
     isApplying: false,
     pendingIds: new Set<string>(),
@@ -316,9 +341,12 @@ const List = (props: Props) => {
     <div className={styles.root}>
       {/*<SystemHostsItem/>*/}
       <Tree
-        data={showList}
+        data={visibleList}
         selectedIds={selectedIds}
         onChange={(list) => {
+          // 搜索过滤期间列表只用于查看/选中：忽略折叠、拖拽等变更，
+          // 避免把过滤后的子集写回真实列表。
+          if (searchKeyword) return
           setShowList(list)
           const newUserList = list.filter((i) => !i.is_sys)
 

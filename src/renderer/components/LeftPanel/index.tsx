@@ -34,6 +34,7 @@ const Index = (_props: Props) => {
   return (
     <div
       data-testid="left-panel"
+      data-swh-find-ignore
       className={styles.root}
       onContextMenu={(event) => {
         if (view !== 'list') return

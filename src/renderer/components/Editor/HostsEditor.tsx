@@ -16,6 +16,7 @@ import useOnBroadcast from '@renderer/core/useOnBroadcast'
 import useConfigs from '@renderer/models/useConfigs'
 import useHostsData from '@renderer/models/useHostsData'
 import useI18n from '@renderer/models/useI18n'
+import { openSearchPanel, SearchQuery, setSearchQuery } from '@codemirror/search'
 import { EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { useDebounceFn } from 'ahooks'
@@ -29,6 +30,8 @@ import {
   searchPhrasesForLocale,
 } from './hosts_cm'
 import { toggleCommentByLine, toggleCommentBySelection } from './hosts_highlight'
+import { attachFindHistory } from './findHistory'
+import { attachSearchCount } from './searchCount'
 import styles from './HostsEditor.module.scss'
 import MarkdownPreview from './MarkdownPreview'
 import MarkdownOutline from './MarkdownOutline'
@@ -80,6 +83,10 @@ const HostsEditor = () => {
   const refBuilt = useRef<BuiltExtensions | null>(null)
   // 注销全局 Ctrl+F 查找注册（见 editorFindRegistry）。
   const refFindDispose = useRef<(() => void) | null>(null)
+  // 编辑器搜索面板的「当前/总数」计数绑定。
+  const refSearchCountDispose = useRef<(() => void) | null>(null)
+  // 编辑器搜索面板的搜索历史下拉。
+  const refFindHistoryDispose = useRef<(() => void) | null>(null)
   const refMeasureFrame = useRef<number | null>(null)
   // 同步滚动状态：镜像配置供稳定的事件回调读取；lock 防止两侧互相触发。
   const refSplitActive = useRef(false)
@@ -381,10 +388,57 @@ const HostsEditor = () => {
     })
   }
 
+  // 切换条目会重建编辑器；先记住搜索面板的查询与选项，
+  // 重建后恢复，这样切换文件时查找不会中断。
+  const captureSearchSnapshot = () => {
+    const panel = refView.current?.dom.querySelector('.cm-panel.cm-search') as HTMLElement | null
+    if (!panel) return null
+
+    const input = panel.querySelector('input[name=search]') as HTMLInputElement | null
+    if (!input) return null
+
+    const checked = (name: string) =>
+      (panel.querySelector(`input[name=${name}]`) as HTMLInputElement | null)?.checked ?? false
+
+    return {
+      query: input.value,
+      caseSensitive: checked('case'),
+      regexp: checked('re'),
+      wholeWord: checked('word'),
+    }
+  }
+
+  const restoreSearchSnapshot = (
+    view: EditorView,
+    snapshot: ReturnType<typeof captureSearchSnapshot>,
+  ) => {
+    if (!snapshot) return
+
+    if (snapshot.query) {
+      view.dispatch({
+        effects: setSearchQuery.of(
+          new SearchQuery({
+            search: snapshot.query,
+            caseSensitive: snapshot.caseSensitive,
+            regexp: snapshot.regexp,
+            wholeWord: snapshot.wholeWord,
+          }),
+        ),
+      })
+    }
+    openSearchPanel(view)
+  }
+
   const createEditorView = (doc: string) => {
     const mount = refMount.current
     if (!mount) return null
 
+    const searchSnapshot = captureSearchSnapshot()
+
+    refSearchCountDispose.current?.()
+    refSearchCountDispose.current = null
+    refFindHistoryDispose.current?.()
+    refFindHistoryDispose.current = null
     refView.current?.destroy()
     refFindDispose.current?.()
     mount.replaceChildren()
@@ -400,7 +454,10 @@ const HostsEditor = () => {
 
     refBuilt.current = built
     refFindDispose.current = registerFindView(view)
+    refSearchCountDispose.current = attachSearchCount(view)
+    refFindHistoryDispose.current = attachFindHistory(view)
     refView.current = view
+    restoreSearchSnapshot(view, searchSnapshot)
     return view
   }
 
@@ -464,6 +521,10 @@ const HostsEditor = () => {
     return () => {
       refFindDispose.current?.()
       refFindDispose.current = null
+      refSearchCountDispose.current?.()
+      refSearchCountDispose.current = null
+      refFindHistoryDispose.current?.()
+      refFindHistoryDispose.current = null
       refView.current?.destroy()
       refView.current = null
       refBuilt.current = null

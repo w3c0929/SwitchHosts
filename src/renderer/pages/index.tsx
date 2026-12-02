@@ -1,4 +1,4 @@
-import { closeSearchPanel, openSearchPanel } from '@codemirror/search'
+import { closeSearchPanel, openSearchPanel, SearchQuery, setSearchQuery } from '@codemirror/search'
 import events from '@common/events'
 import About from '@renderer/components/About'
 import DomFindBar from '@renderer/components/DomFindBar'
@@ -20,6 +20,7 @@ import { showErrorNotification } from '@renderer/core/notify'
 import useOnBroadcast from '@renderer/core/useOnBroadcast'
 import useConfigs from '@renderer/models/useConfigs'
 import useResolvedTheme from '@renderer/models/useResolvedTheme'
+import { getFindSession } from '@renderer/utils/findSession'
 import { applyThemeToBody, normalizeTheme } from '@renderer/utils/theme'
 import clsx from 'clsx'
 import { useEffect, useRef, useState } from 'react'
@@ -121,36 +122,101 @@ const MainPage = () => {
   // Ctrl/Cmd+F：有可见编辑器时用编辑器搜索面板（搜索全文、支持替换）；
   // 没有编辑器时（Markdown 预览、历史列表等）打开页面级查找条。
   useEffect(() => {
+    // 两种查找面板互斥：打开编辑器面板时关掉页面查找条，反之亦然。
+    const runFind = () => {
+      const view = getActiveFindView()
+      if (view) {
+        setDomFindOpen(false)
+        // 带上最近一次查找会话（可能来自页面查找条）。
+        const session = getFindSession()
+        if (session.query) {
+          view.dispatch({
+            effects: setSearchQuery.of(
+              new SearchQuery({
+                search: session.query,
+                caseSensitive: session.caseSensitive,
+                regexp: session.regexp,
+                wholeWord: session.wholeWord,
+              }),
+            ),
+          })
+        }
+        openSearchPanel(view)
+        return
+      }
+
+      for (const editorView of getAllFindViews()) {
+        closeSearchPanel(editorView)
+      }
+      setDomFindOpen(true)
+    }
+
     const onKeyDown = (e: KeyboardEvent) => {
       const isMod = agent.platform === 'darwin' ? e.metaKey : e.ctrlKey
       if (!isMod || e.altKey || e.shiftKey) return
       if (e.key.toLowerCase() !== 'f') return
 
-      const view = getActiveFindView()
       e.preventDefault()
       e.stopPropagation()
-
-      // 两种查找面板互斥：打开编辑器面板时关掉页面查找条，反之亦然。
-      if (view) {
-        setDomFindOpen(false)
-        openSearchPanel(view)
-      } else {
-        for (const editorView of getAllFindViews()) {
-          closeSearchPanel(editorView)
-        }
-        setDomFindOpen(true)
-      }
+      runFind()
     }
 
+    // 顶栏搜索按钮与 Ctrl+F 走同一入口。
+    const onFindRequest = () => runFind()
+
     window.addEventListener('keydown', onKeyDown, true)
-    return () => window.removeEventListener('keydown', onKeyDown, true)
+    window.addEventListener('swh-find', onFindRequest)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true)
+      window.removeEventListener('swh-find', onFindRequest)
+    }
   }, [])
 
-  // 切换条目（列表内容变化）时关闭页面查找条：旧高亮指向已卸载的 DOM。
+  // 视图切换时把查找无感迁移到对应组件（查询词保留）：
+  // 编辑器可见 → 编辑器搜索面板；编辑器不可见（Markdown 预览等）→ 页面查找条。
+  const currentHostsId = currentHosts?.id
+  const showContent = currentHosts?.show_content !== false
+  const mdViewMode = configs?.md_view_mode
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- 条目切换是外部状态变化，需要重置本地查找 UI
-    setDomFindOpen(false)
-  }, [currentHosts?.id])
+    const timer = window.setTimeout(() => {
+      const visibleView = getActiveFindView()
+
+      if (visibleView) {
+        if (domFindOpen) {
+          setDomFindOpen(false)
+          const session = getFindSession()
+          if (session.query) {
+            visibleView.dispatch({
+              effects: setSearchQuery.of(
+                new SearchQuery({
+                  search: session.query,
+                  caseSensitive: session.caseSensitive,
+                  regexp: session.regexp,
+                  wholeWord: session.wholeWord,
+                }),
+              ),
+            })
+          }
+          openSearchPanel(visibleView)
+          // 迁移面板时不抢焦点：用户可能正从预览切回源码继续编辑。
+          visibleView.focus()
+        }
+        return
+      }
+
+      // 编辑器不可见：把仍开着的编辑器面板迁移到页面查找条。
+      const hiddenPanelView = getAllFindViews().find(
+        (view) => view.dom.isConnected && view.dom.querySelector('.cm-panel.cm-search'),
+      )
+      if (hiddenPanelView) {
+        closeSearchPanel(hiddenPanelView)
+        setDomFindOpen(true)
+      }
+    }, 350)
+
+    return () => window.clearTimeout(timer)
+  }, [currentHostsId, showContent, mdViewMode, domFindOpen])
+
 
   useOnBroadcast(events.toggle_left_panel, (show: boolean) => {
     setLeftShow(show)
@@ -255,6 +321,11 @@ const MainPage = () => {
           }
         >
           <MainPanel />
+          <DomFindBar
+            open={domFindOpen}
+            onClose={() => setDomFindOpen(false)}
+            revision={currentHosts?.id}
+          />
         </div>
         <div
           className={styles.right_panel}
@@ -289,7 +360,6 @@ const MainPage = () => {
       <History />
       <UpdateDialog />
       <About />
-      <DomFindBar open={domFindOpen} onClose={() => setDomFindOpen(false)} />
     </div>
   )
 

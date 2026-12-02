@@ -185,9 +185,10 @@ const hostsTheme = EditorView.theme({
   // 内置搜索面板（Ctrl+F）：浮动卡片，配色/圆角/阴影沿用应用风格。
   // 面板基于文档内容搜索，不依赖 CodeMirror 的视口虚拟化，
   // 因此不会出现 WebView2 原生查找「滚到哪才搜到哪」的问题。
+  // 注意：CodeMirror 会给 .cm-panels 写内联 top: 0（面板贴齐编辑器顶部），
+  // 页面查找条（DomFindBar）按同样的位置对齐。
   '.cm-panels': {
     position: 'absolute',
-    top: '10px',
     right: '10px',
     left: 'auto',
     width: '660px',
@@ -203,10 +204,12 @@ const hostsTheme = EditorView.theme({
     position: 'relative',
     boxSizing: 'border-box',
     display: 'flex',
-    flexWrap: 'wrap',
+    flexWrap: 'nowrap',
     alignItems: 'center',
     gap: '5px',
     width: '100%',
+    // 固定高度，与页面查找条一致（内容行 26 + 上下 padding 16 + 边框 2）。
+    height: '44px',
     padding: '8px 34px 8px 10px',
     backgroundColor: 'var(--swh-editor-bg-color)',
     color: 'var(--swh-editor-text-color)',
@@ -214,21 +217,30 @@ const hostsTheme = EditorView.theme({
     borderRadius: '8px',
     boxShadow: '0 10px 28px rgba(0, 0, 0, 0.18)',
     // 面板在 .cm-editor 内，默认继承等宽字体，中文会回退得很难看；
-    // 改用应用 UI 的无衬线字体。
+    // 改用应用 UI 的无衬线字体。行高固定 18px，与页面查找条一致。
     fontFamily:
       'var(--mantine-font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif)',
     fontSize: '12px',
+    lineHeight: '18px',
   },
   // 面板用 flex 自动换行，隐藏 CodeMirror 自带的 <br> 分隔。
   '.cm-panel.cm-search br': {
     display: 'none',
   },
-  '.cm-panel.cm-search input.cm-textfield': {
-    flex: '1 1 150px',
-    width: 'auto',
-    minWidth: '120px',
+  // 输入框 + 内嵌在右端的「当前/总数」（searchCount.ts 注入）。
+  '.cm-search-input-wrap': {
+    position: 'relative',
+    display: 'flex',
+    // 固定宽度与高度，和页面查找条完全一致。
+    flex: '0 0 200px',
     height: '26px',
-    padding: '0 8px',
+  },
+  '.cm-panel.cm-search input.cm-textfield': {
+    flex: 'none',
+    width: '100%',
+    height: '26px',
+    margin: '0',
+    padding: '0 58px 0 8px',
     backgroundColor: 'var(--swh-editor-bg-color)',
     color: 'var(--swh-editor-text-color)',
     border: '1px solid var(--swh-border-color-0)',
@@ -240,7 +252,60 @@ const hostsTheme = EditorView.theme({
   '.cm-panel.cm-search input.cm-textfield:focus': {
     borderColor: 'var(--swh-primary-color)',
   },
+  // 搜索面板的「当前/总数」（由 searchCount.ts 插入）。
+  '.cm-search-count': {
+    position: 'absolute',
+    right: '8px',
+    top: '50%',
+    transform: 'translateY(-50%)',
+    pointerEvents: 'none',
+    minWidth: '40px',
+    textAlign: 'right',
+    fontSize: '12px',
+    color: 'var(--swh-font-color-weak)',
+    fontVariantNumeric: 'tabular-nums',
+    whiteSpace: 'nowrap',
+  },
+  // 搜索历史下拉（findHistory.ts 注入）。
+  '.cm-search-history': {
+    position: 'absolute',
+    top: 'calc(100% + 6px)',
+    left: '0',
+    right: '0',
+    zIndex: '20',
+    maxHeight: '200px',
+    overflowY: 'auto',
+    overflowX: 'hidden',
+    padding: '4px',
+    backgroundColor: 'var(--swh-editor-bg-color)',
+    border: '1px solid var(--swh-border-color-0)',
+    borderRadius: '8px',
+    boxShadow: '0 8px 24px rgba(0, 0, 0, 0.16)',
+  },
+  '.cm-search-history-item': {
+    display: 'block',
+    boxSizing: 'border-box',
+    width: '100%',
+    padding: '5px 8px',
+    overflow: 'hidden',
+    backgroundColor: 'transparent',
+    color: 'var(--swh-editor-text-color)',
+    border: 'none',
+    borderRadius: '6px',
+    cursor: 'pointer',
+    fontFamily: 'inherit',
+    fontSize: '12px',
+    lineHeight: '1.5',
+    textAlign: 'left',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  '.cm-search-history-item:hover': {
+    color: 'var(--swh-primary-color)',
+    backgroundColor: 'var(--swh-border-color-0)',
+  },
   '.cm-panel.cm-search button.cm-button': {
+    flexShrink: '0',
     height: '26px',
     padding: '0 10px',
     backgroundColor: 'transparent',
@@ -251,6 +316,7 @@ const hostsTheme = EditorView.theme({
     cursor: 'pointer',
     fontFamily: 'inherit',
     fontSize: 'inherit',
+    whiteSpace: 'nowrap',
   },
   '.cm-panel.cm-search button.cm-button:hover': {
     color: 'var(--swh-primary-color)',
@@ -258,6 +324,7 @@ const hostsTheme = EditorView.theme({
   },
   '.cm-panel.cm-search label': {
     display: 'inline-flex',
+    flexShrink: '0',
     alignItems: 'center',
     gap: '4px',
     color: 'var(--swh-font-color-weak)',

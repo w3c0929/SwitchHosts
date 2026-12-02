@@ -8,13 +8,13 @@ import events from '@common/events'
 import { flatten } from '@common/hostsFn'
 import { isMarkdownEntry } from '@common/markdown'
 import type { IHostsListObject } from '@common/data'
-import { ActionIcon, Badge, Box, Divider, Flex, SegmentedControl } from '@mantine/core'
+import { ActionIcon, Badge, Box, Divider, Flex, SegmentedControl, TextInput } from '@mantine/core'
 import ItemIcon from '@renderer/components/ItemIcon'
 import SwitchButton from '@renderer/components/SwitchButton'
 import { actions, agent } from '@renderer/core/agent'
 import useOnBroadcast from '@renderer/core/useOnBroadcast'
 import useConfigs from '@renderer/models/useConfigs'
-import { mdOutlineShowAtom } from '@renderer/stores/ui'
+import { listSearchAtom, mdOutlineShowAtom } from '@renderer/stores/ui'
 import useHostsData from '@renderer/models/useHostsData'
 import useI18n from '@renderer/models/useI18n'
 import {
@@ -27,6 +27,7 @@ import {
   IconListTree,
   IconMinus,
   IconPlus,
+  IconSearch,
   IconSquare,
   IconX,
 } from '@tabler/icons-react'
@@ -63,6 +64,9 @@ const TopBar = (props: IProps) => {
   const { configs, updateConfigs } = useConfigs()
   // 大纲开关只在本会话生效：每次启动默认关闭。
   const [mdOutlineShow, setMdOutlineShow] = useAtom(mdOutlineShowAtom)
+  // 左侧列表按名称搜索。
+  const [listSearch, setListSearch] = useAtom(listSearchAtom)
+  const [listSearchOpen, setListSearchOpen] = useState(false)
   const [isOn, setIsOn] = useState(!!currentHosts?.on)
   // Markdown 条目才显示「预览 | 预编 | 编辑」切换；模式全局记住（配置项）。
   const isMd = isMarkdownEntry(currentHosts)
@@ -165,6 +169,50 @@ const TopBar = (props: IProps) => {
               <IconChevronsDown size={iconSize} stroke={iconStroke} />
             )}
           </ActionIcon>
+
+          {listSearchOpen ? (
+            <TextInput
+              size="xs"
+              autoFocus
+              value={listSearch}
+              onChange={(e) => setListSearch(e.currentTarget.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  setListSearch('')
+                  setListSearchOpen(false)
+                }
+              }}
+              placeholder={lang.search}
+              leftSection={<IconSearch size={14} stroke={1.5} />}
+              rightSection={
+                <ActionIcon
+                  size="xs"
+                  variant="subtle"
+                  color="gray"
+                  aria-label={lang.close}
+                  onClick={() => {
+                    setListSearch('')
+                    setListSearchOpen(false)
+                  }}
+                >
+                  <IconX size={12} />
+                </ActionIcon>
+              }
+              style={{ width: 190 }}
+              data-testid="list-search-input"
+            />
+          ) : (
+            <ActionIcon
+              aria-label={lang.search}
+              title={lang.search}
+              variant="subtle"
+              color="gray"
+              data-testid="list-search-button"
+              onClick={() => setListSearchOpen(true)}
+            >
+              <IconSearch size={iconSize} stroke={iconStroke} />
+            </ActionIcon>
+          )}
         </Flex>
       </div>
 
@@ -260,6 +308,18 @@ const TopBar = (props: IProps) => {
             />
           </Box>
         ) : null}
+        <ActionIcon
+          aria-label={lang.find}
+          title={lang.find}
+          onClick={() => {
+            // 与 Ctrl+F 相同的查找入口：由主页面根据当前视图打开对应组件。
+            window.dispatchEvent(new CustomEvent('swh-find'))
+          }}
+          variant="subtle"
+          color="gray"
+        >
+          <IconSearch size={iconSize} stroke={iconStroke} />
+        </ActionIcon>
         <ActionIcon
           aria-label="Toggle right panel"
           onClick={() => {

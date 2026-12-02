@@ -1,18 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react'
 import useI18n from '@renderer/models/useI18n'
 import { searchPhrasesForLocale } from '@renderer/components/Editor/hosts_cm'
+import { buildMatcher, type FindOptions } from '@renderer/utils/findMatcher'
+import { getFindSession, setFindSession } from '@renderer/utils/findSession'
+import { loadFindHistory, pushFindHistory } from '@renderer/utils/searchHistory'
 import styles from './index.module.scss'
 
 interface Props {
   open: boolean
   onClose: () => void
+  /** 当前条目标识：切换文件时保持查找条打开，并重算新页面内容。 */
+  revision?: string
 }
 
-export interface DomFindOptions {
-  caseSensitive?: boolean
-  regexp?: boolean
-  wholeWord?: boolean
-}
+export type DomFindOptions = FindOptions
 
 const HIGHLIGHT_ALL = 'swh-find-all'
 const HIGHLIGHT_CURRENT = 'swh-find-current'
@@ -46,23 +47,6 @@ function isTextVisible(parent: HTMLElement): boolean {
   if (!parent.getClientRects().length) return false
   const style = window.getComputedStyle(parent)
   return style.display !== 'none' && style.visibility !== 'hidden'
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
-
-function buildMatcher(query: string, options: DomFindOptions): RegExp | null {
-  if (!query) return null
-
-  let pattern = options.regexp ? query : escapeRegExp(query)
-  if (options.wholeWord) pattern = `\\b(?:${pattern})\\b`
-
-  try {
-    return new RegExp(pattern, options.caseSensitive ? 'g' : 'gi')
-  } catch {
-    return null
-  }
 }
 
 /// 在可见页面文本中查找所有匹配范围。
@@ -111,7 +95,7 @@ export function collectDomMatchRanges(
   return ranges
 }
 
-const DomFindBar = ({ open, onClose }: Props) => {
+const DomFindBar = ({ open, onClose, revision }: Props) => {
   const { locale } = useI18n()
   const phrases = searchPhrasesForLocale(locale)
   const t = (key: string) => phrases?.[key] ?? FALLBACK_PHRASES[key] ?? key
@@ -123,6 +107,10 @@ const DomFindBar = ({ open, onClose }: Props) => {
   const [wholeWord, setWholeWord] = useState(false)
   const [ranges, setRanges] = useState<Range[]>([])
   const [currentIndex, setCurrentIndex] = useState(0)
+  const [history, setHistory] = useState<string[]>(() => loadFindHistory())
+  const [historyOpen, setHistoryOpen] = useState(false)
+  // 点击输入框时展示全部历史（即使与当前输入相同）；输入过程中过滤掉重复项。
+  const [historyShowAll, setHistoryShowAll] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
 
   // 输入防抖：预览页的大文档也不至于每个按键全量扫描。
@@ -138,14 +126,61 @@ const DomFindBar = ({ open, onClose }: Props) => {
       setRanges([])
       return
     }
-    setRanges(collectDomMatchRanges(debouncedQuery, { caseSensitive, regexp, wholeWord }))
-    setCurrentIndex(0)
-  }, [debouncedQuery, caseSensitive, regexp, wholeWord, open])
+    // 切换条目（revision 变化）时，等新内容渲染完成再重算。
+    const timer = window.setTimeout(
+      () => {
+        setRanges(collectDomMatchRanges(debouncedQuery, { caseSensitive, regexp, wholeWord }))
+        setCurrentIndex(0)
+      },
+      revision ? 150 : 0,
+    )
+    return () => window.clearTimeout(timer)
+  }, [debouncedQuery, caseSensitive, regexp, wholeWord, open, revision])
 
-  // 打开时聚焦并选中已有内容，便于直接替换关键词。
+  // 页面内容变化（切换文件、预览重渲染）时自动重算，保持查找结果同步。
+  useEffect(() => {
+    if (!open) return
+
+    let timer = 0
+    const schedule = () => {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        setRanges(collectDomMatchRanges(debouncedQuery, { caseSensitive, regexp, wholeWord }))
+        setCurrentIndex(0)
+      }, 200)
+    }
+
+    const observer = new MutationObserver((mutations) => {
+      // 忽略查找条自身的变化（计数文字、输入框更新等）。
+      const onlyOwn = mutations.every((mutation) => {
+        const target =
+          mutation.target instanceof Element ? mutation.target : mutation.target.parentElement
+        return !!target?.closest('[data-swh-find-ignore]')
+      })
+      if (!onlyOwn) schedule()
+    })
+
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true })
+    return () => {
+      observer.disconnect()
+      window.clearTimeout(timer)
+    }
+  }, [open, debouncedQuery, caseSensitive, regexp, wholeWord])
+
+  // 打开时恢复上一次的查找会话（从编辑器面板迁移过来时同样生效），
+  // 并重新读取历史（与编辑器面板共享同一份记录）。
   useEffect(() => {
     if (!open) return
     const timer = window.setTimeout(() => {
+      const latest = loadFindHistory()
+      const session = getFindSession()
+      setHistory(latest)
+      setHistoryOpen(latest.length > 0)
+      setHistoryShowAll(false)
+      setQuery(session.query)
+      setCaseSensitive(session.caseSensitive)
+      setRegexp(session.regexp)
+      setWholeWord(session.wholeWord)
       inputRef.current?.focus()
       inputRef.current?.select()
     }, 0)
@@ -191,6 +226,9 @@ const DomFindBar = ({ open, onClose }: Props) => {
   if (!open) return null
 
   const total = ranges.length
+  // 输入过程中排除与输入相同的项；点击输入框时展示全部历史。
+  const visibleHistory = history.filter((item) => item !== query)
+  const historyItems = historyShowAll ? history : visibleHistory
   const goNext = () => {
     if (total === 0) return
     setCurrentIndex((index) => (index + 1) % total)
@@ -202,27 +240,77 @@ const DomFindBar = ({ open, onClose }: Props) => {
   const goFirst = () => {
     if (total > 0) setCurrentIndex(0)
   }
+  const close = () => {
+    setHistory(pushFindHistory(query))
+    setHistoryOpen(false)
+    onClose()
+  }
 
   return (
     <div className={styles.bar} data-swh-find-ignore data-testid="dom-find-bar">
-      <input
-        ref={inputRef}
-        className={styles.input}
-        value={query}
-        placeholder={t('Find')}
-        aria-label={t('Find')}
-        onChange={(e) => setQuery(e.currentTarget.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') {
-            e.preventDefault()
-            if (e.shiftKey) goPrev()
-            else goNext()
-          } else if (e.key === 'Escape') {
-            e.preventDefault()
-            onClose()
-          }
-        }}
-      />
+      <div className={styles.inputWrap}>
+        <input
+          ref={inputRef}
+          className={styles.input}
+          value={query}
+          placeholder={t('Find')}
+          aria-label={t('Find')}
+          autoComplete="off"
+          spellCheck={false}
+          onChange={(e) => {
+            setQuery(e.currentTarget.value)
+            setFindSession({ query: e.currentTarget.value })
+            setHistoryShowAll(false)
+          }}
+          onFocus={() => setHistoryOpen(history.length > 0)}
+          onClick={() => {
+            // 点击输入框：展示全部历史（含与当前输入相同的项）。
+            setHistoryOpen(history.length > 0)
+            setHistoryShowAll(true)
+          }}
+          onBlur={() => {
+            // 输入后直接点别处（未按 Enter）也记入历史。
+            if (query) setHistory(pushFindHistory(query))
+            setHistoryOpen(false)
+          }}
+          onKeyDown={(e) => {
+            // 输入法确认候选词的 Enter/Escape 不触发查找操作。
+            if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
+
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              setHistory(pushFindHistory(query))
+              setHistoryOpen(false)
+              if (e.shiftKey) goPrev()
+              else goNext()
+            } else if (e.key === 'Escape') {
+              e.preventDefault()
+              close()
+            }
+          }}
+        />
+        <span className={styles.count}>{total > 0 ? `${currentIndex + 1}/${total}` : '0/0'}</span>
+        {historyOpen && historyItems.length > 0 ? (
+          <div className={styles.history} data-swh-find-ignore>
+            {historyItems.map((item) => (
+              <button
+                key={item}
+                type="button"
+                className={styles.historyItem}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  setQuery(item)
+                  setFindSession({ query: item })
+                  setHistoryOpen(false)
+                  inputRef.current?.focus()
+                }}
+              >
+                {item}
+              </button>
+            ))}
+          </div>
+        ) : null}
+      </div>
 
       <button className={styles.button} type="button" onClick={goNext}>
         {t('next')}
@@ -238,7 +326,10 @@ const DomFindBar = ({ open, onClose }: Props) => {
         <input
           type="checkbox"
           checked={caseSensitive}
-          onChange={(e) => setCaseSensitive(e.currentTarget.checked)}
+          onChange={(e) => {
+            setCaseSensitive(e.currentTarget.checked)
+            setFindSession({ caseSensitive: e.currentTarget.checked })
+          }}
         />
         {t('match case')}
       </label>
@@ -246,7 +337,10 @@ const DomFindBar = ({ open, onClose }: Props) => {
         <input
           type="checkbox"
           checked={regexp}
-          onChange={(e) => setRegexp(e.currentTarget.checked)}
+          onChange={(e) => {
+            setRegexp(e.currentTarget.checked)
+            setFindSession({ regexp: e.currentTarget.checked })
+          }}
         />
         {t('regexp')}
       </label>
@@ -254,12 +348,15 @@ const DomFindBar = ({ open, onClose }: Props) => {
         <input
           type="checkbox"
           checked={wholeWord}
-          onChange={(e) => setWholeWord(e.currentTarget.checked)}
+          onChange={(e) => {
+            setWholeWord(e.currentTarget.checked)
+            setFindSession({ wholeWord: e.currentTarget.checked })
+          }}
         />
         {t('by word')}
       </label>
 
-      <button className={styles.close} type="button" aria-label={t('close')} onClick={onClose}>
+      <button className={styles.close} type="button" aria-label={t('close')} onClick={close}>
         ×
       </button>
     </div>
