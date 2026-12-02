@@ -1,4 +1,5 @@
 .idea
+.workbuddy-ai
 
 # dependencies
 node_modules
