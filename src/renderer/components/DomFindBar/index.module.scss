@@ -13,7 +13,7 @@
   align-items: center;
   gap: 5px;
   width: 660px;
-  max-width: calc(100vw - 24px);
+  max-width: calc(100% - 24px);
   padding: 8px 34px 8px 10px;
   background: var(--swh-editor-bg-color);
   color: var(--swh-editor-text-color);
@@ -31,7 +31,7 @@
   position: relative;
   display: flex;
   flex: 1 1 180px;
-  min-width: 120px;
+  min-width: 90px;
   height: 26px;
 }
 

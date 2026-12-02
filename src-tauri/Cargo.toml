@@ -1,6 +1,6 @@
 [package]
 name = "switchhosts"
-version = "5.1.11"
+version = "5.1.12"
 description = "A GUI tool for managing your hosts file."
 authors = ["oldj"]
 edition = "2021"

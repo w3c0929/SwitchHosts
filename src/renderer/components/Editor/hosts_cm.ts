@@ -232,7 +232,7 @@ const hostsTheme = EditorView.theme({
     display: 'flex',
     // 固定宽度与高度，和页面查找条完全一致。
     flex: '1 1 180px',
-    minWidth: '120px',
+    minWidth: '90px',
     height: '26px',
   },
   '.cm-panel.cm-search input.cm-textfield': {
